@@ -6,8 +6,19 @@ Dated record of what changed and **why**, newest first. It is not a specificatio
 
 ---
 
+## 2026-11-29 — Windows 10/11 support
+- **Launchers.** Every `.sh` has a `.bat` twin, and the `.bat` files share `scripts/windows/find_python.bat`. The old `run.bat` read `%ERRORLEVEL%` inside a parenthesized block, so with no Python installed it still chose `python` and died with a cryptic error, and it never tried `py -3`. `hardware/run_monitor.sh` pointed at `hardware/.venv` and `hardware/hardware/...`; it now delegates to the root script.
+- **Monitor.** `monitor_live.py` imported `termios`/`tty` at module level, so it crashed on Windows at import. It now reads keys through `msvcrt` there, auto-detects the ESP32 port by USB VID (COMx), and explains Windows port errors. `platformio.ini` no longer hardcodes `/dev/ttyUSB0`.
+- **Smaller fixes:**
+  - `hardware/requirements.txt` was added, because pyserial, rich and PlatformIO were in no requirements file.
+  - `run.py` gives children `PYTHONUTF8=1`, since redirected Windows output is cp1252 and crashes on emoji (verified).
+  - `kill_port` matches the exact local port.
+  - The two local-LLM audit scripts lost their hardcoded `/home/suyash` repo path.
+  - `.gitattributes` pins CRLF for `.bat` files and LF for `.sh` files.
+- **Verified under Wine** with the official Windows CPython 3.12. Every pinned dependency has a win_amd64 wheel. Results: trust-layer suite 147/147, backend `verify_final_system.py` all passing, 52 GET routes with no errors, and the `.bat` launchers exercised in three Python setups. Wine needed native `ucrtbase` (winetricks `ucrtbase2019`) for numpy; that is a Wine gap, not a Windows one. **Not yet run on physical Windows with the ESP32 attached.**
+
 ## 2026-11-20 — TrustLayer audit (`~/Projects/trustlayer`, `audit --all`)
-- **Result:** 6 high / 82 medium / 874 low → 0 / 0 / 586 low (`audit` default: 0 / 0 / 0). 36 findings are suppressed inline, each with `# trustlayer: ignore[...] -- <reason>`. Don't remove a marker without fixing what it describes.
+- **Result:** 6 high / 82 medium / 874 low → 0 / 0 / 586 low (`audit` default: 0 / 0 / 0). 36 findings are suppressed inline, each with `# killscore: ignore[...] -- <reason>`. Don't remove a marker without fixing what it describes.
 - **Real bugs fixed:**
   - `logger` was never defined in the `admin`, `consumer` and `demo` routers, so 15 error handlers raised `NameError`. Ruff only reported this as F405 because of `from schemas import *`.
   - Checkout auto-inserted a 5-star review.

@@ -121,7 +121,7 @@ Commands:
 Lines over 128 characters are discarded whole (`CMD_REJECTED:TOO_LONG`).
 
 ## 5. Host Bridge (`hardware/monitor_live.py`)
-1. **Connect without resetting.** pyserial's default DTR+RTS are left alone, so the board's uptime and clock survive the plug-in. Permission (`uucp`/`dialout`) and missing-device errors are explained. A USB disconnect triggers a reconnect every 2 s.
+1. **Connect without resetting.** pyserial's default DTR+RTS are left alone, so the board's uptime and clock survive the plug-in. The port is auto-detected by USB vendor ID: CP210x, CH340/CH9102, FTDI or Espressif native (`COMx` on Windows, `/dev/ttyUSB0`/`ttyACM0` on Linux). `--port` overrides it. Permission (`uucp`/`dialout`), port-busy (Windows "Access is denied") and missing-device errors are explained. A USB disconnect triggers a reconnect every 2 s.
 2. **Find the batch.** The monitor registers the device and gets its batch link from the backend (§6). The fallback order is `--batch`, then the cached link.
 3. **Two-phase sync, on connect and on `[S]`:**
    - `STATUS` (clock anchor) → `TIME` → `SYNC`;
@@ -138,7 +138,7 @@ Lines over 128 characters are discarded whole (`CMD_REJECTED:TOO_LONG`).
    - It also sends `shocks`, `shock_delta`, `tamper`, `gps_fix`, `light_lux` and `source`.
    - VOC is sent only when calibrated.
    - Coordinates are the current or last fix, never invented.
-6. **Keys:**
+6. **Keys** (read with `termios` on Linux/macOS and `msvcrt` on Windows):
    - `[P]` pauses or resumes; `[S]` syncs; `[C]` clears flash (press twice).
    - `[M]` opens Maps; `[Q]` quits.
    - `[B]` opens the batch picker: `1-9` links, `N/P` pages, `U` unlinks, `B/X/Esc` closes.
@@ -196,7 +196,7 @@ Lines over 128 characters are discarded whole (`CMD_REJECTED:TOO_LONG`).
 - **Design rule:** see RULES.md §5. Small self-contained additions are allowed when a feature needs input the existing UI can't capture, e.g. `components/iot/`.
 - **Live-data rule:** never render hard-coded or random values as if they were live data. Use real data or an explicit empty state.
 - **Browser storage:** use `src/utils/storage.js` (`storageGet` / `storageSet` / `storageRemove` / `storageKeys`), never `localStorage` directly. Blocked storage must not break a page.
-- **Static audit:** `cd ~/Projects/trustlayer && uv run trustlayer audit ~/Projects/agri-chain [--all]` should stay at 0 high / 0 medium. Fix the finding, or add `# trustlayer: ignore[check] -- <reason>` only for a deliberate, narrow case.
+- **Static audit:** `cd ~/Projects/killscore && uv run killscore audit ~/Projects/agri-chain [--all]` should stay at 0 high / 0 medium. Fix the finding, or add `# killscore: ignore[check] -- <reason>` only for a deliberate, narrow case.
 
 ## 11. Simulations
 - **God Mode / Demo Lab:** `/demo/*`, hidden in production unless `DEMO_MODE=true`.
@@ -218,18 +218,20 @@ Lines over 128 characters are discarded whole (`CMD_REJECTED:TOO_LONG`).
 
 ### 13.1 Run the stack
 ```bash
-./run.sh [--no-browser] [--simulator] [--no-seed] [--kill-ports]   # or run.bat / .\run.ps1 / python run.py
+./run.sh [--no-browser] [--simulator] [--no-seed] [--kill-ports]   # Windows: run.bat or .\run.ps1 · any OS: python run.py
 ```
 > [!WARNING]
 > `run.py` seeds with `TRUNCATE` and binds ports 3000 and 8000 to `0.0.0.0` (your whole LAN). With the repo `.env` (`DATABASE_URL` = Supabase) that **wipes the Supabase tables** on every launch. Use `--no-seed`, or `DATABASE_URL= python run.py` to run on local SQLite.
 
 ### 13.2 Hardware
 ```bash
+.venv/bin/pip install -r hardware/requirements.txt                          # pyserial, rich, platformio
 .venv/bin/pio run -d hardware/test_pentad                                   # build
-.venv/bin/pio run -d hardware/test_pentad -t upload --upload-port /dev/ttyUSB0
-./run_monitor.sh [--skip-sync] [--clear] [--batch BAT-APL-903]            # monitor + sync
+.venv/bin/pio run -d hardware/test_pentad -t upload [--upload-port /dev/ttyUSB0]   # port auto-detected
+./run_monitor.sh [--port P] [--skip-sync] [--clear] [--batch BAT-APL-903] # monitor + sync (Windows: run_monitor.bat)
 .venv/bin/python hardware/monitor_live.py --calibrate-r0                    # MQ-135, once, clean air
 ```
+On Windows use `.venv\Scripts\...` instead of `.venv/bin/...`; the ESP32 is a `COMx` port.
 
 ### 13.3 Tests (isolated, so nothing touches Supabase or a real chain)
 ```bash
@@ -239,6 +241,15 @@ cp backend/agrichain.db /tmp/tl.db && SQLITE_DB_PATH=/tmp/tl.db .venv/bin/pytest
 cd contracts && npx hardhat run scripts/benchmark_gas.cjs                   # regenerates contracts/reports/gas_benchmark.*
 ```
 Full-stack checks (`backend/scripts/verify_final_system.py`, UI crawls) need a running backend. Use the isolated recipe in the audit report §6: scratch copies of `backend/`, `trust-layer/` and `contracts/`, a scratch Hardhat node, `DATABASE_URL=` and a SQLite copy.
+
+### 13.4 Windows 10/11 portability
+Every `.sh` launcher has a `.bat` twin: `run.sh`/`run.bat`, `run_monitor.sh`/`run_monitor.bat`, and the `hardware/` copies, which delegate to the root ones. `run.ps1` also exists. Keep these rules when changing code:
+- **Shared Python lookup.** The `.bat` files find Python through `scripts/windows/find_python.bat`: `.venv`, `venv`, `py -3`, then `python`. Each candidate is actually run, because Windows 11's Store `python` alias is a stub. Python 3.10+ is required.
+- **Line endings.** `.gitattributes` pins `*.bat`/`*.cmd`/`*.ps1` to CRLF and `*.sh` to LF; don't override this.
+- **Text files.** Always pass `encoding="utf-8"` to `open()`, because Windows defaults to cp1252. `run.py` sets `PYTHONUTF8=1` for its child processes, since their log files would otherwise be cp1252.
+- **POSIX-only APIs.** Guard `termios`, `tty`, `select` on stdin, `fcntl`, `os.setsid`/`killpg` and `signal.SIGKILL` behind `sys.platform != "win32"`, with a Windows branch (`msvcrt`, `CREATE_NEW_PROCESS_GROUP`, `taskkill /T`).
+- **Paths and files.** Use `pathlib`/`os.path.join`, never hardcoded `/home/...`, `/tmp` or `/dev/tty*`. Replace files with `os.replace`, not `os.rename`. No `:` in generated filenames.
+- **How it was verified (2026-11-29):** under Wine with the official Windows CPython 3.12 build, the trust-layer suite passes (147/147). The backend also passes `verify_final_system.py` and the 52-endpoint GET sweep, and the `.bat` launchers and the monitor's Windows paths were exercised. It has not been tested on physical Windows hardware with the ESP32 attached.
 
 ## 14. Status and Open Issues (2026-11-20)
 **Done and verified:**

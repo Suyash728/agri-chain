@@ -56,11 +56,21 @@ There are two firmwares; they share the pinout above.
 | [`esp32_firmware/`](esp32_firmware/src/main.cpp) | Wi-Fi HTTP POST to `/telemetry` | 10-slot `/offline_queue.txt` | Standalone Wi-Fi variant. Credentials are compiled into the source. |
 
 ### 3a. Active node (`test_pentad`) + Mission Control
+Install the host tools once: `pip install -r hardware/requirements.txt` (pyserial, rich, PlatformIO).
 ```bash
-.venv/bin/pio run -d hardware/test_pentad -t upload --upload-port /dev/ttyUSB0
-./run_monitor.sh                                  # sync flash, then live dashboard
+.venv/bin/pio run -d hardware/test_pentad -t upload        # port auto-detected; or --upload-port /dev/ttyUSB0
+./run_monitor.sh                                           # sync flash, then live dashboard
 .venv/bin/python hardware/monitor_live.py --calibrate-r0   # MQ-135 clean-air calibration (once)
 ```
+**Windows 10/11:**
+```bat
+.venv\Scripts\pio run -d hardware\test_pentad -t upload
+run_monitor.bat
+.venv\Scripts\python hardware\monitor_live.py --calibrate-r0
+```
+- **Ports:** the ESP32 appears as `COM3`, `COM4`, and so on. Both PlatformIO and the monitor find it automatically, or pass `--upload-port COM5` / `--port COM5`.
+- **No port listed?** If the board doesn't show under **Device Manager → Ports (COM & LPT)**, install the USB driver for its bridge chip: Silicon Labs CP210x, or WCH CH340 / CH9102.
+- **"Access is denied"** means another program holds the port. Close the Arduino IDE serial monitor, PuTTY or `pio device monitor`.
 Synced dumps are saved in `hardware/transit_logs/` (raw lines + `.meta.json`), and upload to the backend is queued in `hardware/transit_logs/outbox/`.
 
 ### 3b. Wi-Fi variant (`esp32_firmware`)
@@ -83,6 +93,7 @@ Synced dumps are saved in `hardware/transit_logs/` (raw lines + `.meta.json`), a
 ```bash
 ./run_monitor.sh                                   # sync flash (SYNC → save → ACK), then live dashboard
 ./run_monitor.sh --batch BAT-APL-903               # also link the device to a batch at start
+./run_monitor.sh --port /dev/ttyACM0               # choose the port (Windows: run_monitor.bat --port COM5)
 .venv/bin/python hardware/monitor_live.py --calibrate-r0   # MQ-135 clean-air calibration (once)
 ```
 - **Linking:** link the sensor to a produce batch on the website (Logistics → Shipment Tracking → *Manage Sensors*), or press `[B]` in the monitor. The monitor syncs flash to the old batch before switching.

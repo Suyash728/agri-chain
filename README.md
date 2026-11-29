@@ -26,31 +26,50 @@ ESP32 / virtual sensors ─► host bridge (sync, batch link) ─► FastAPI + A
 
 ## Quick start
 
+Needs Python 3.10+ and Node.js 20+.
+
+**Linux / macOS**
 ```bash
 git clone https://github.com/Suyash728/agri-chain.git && cd agri-chain
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r backend/requirements.txt -r trust-layer/requirements.txt
+pip install -r backend/requirements.txt -r trust-layer/requirements.txt -r hardware/requirements.txt
 (cd contracts && npm install) && (cd frontend && npm install)
 cp .env.example .env            # defaults: local SQLite + local Hardhat chain
-
-./run.sh                        # Windows: run.bat or .\run.ps1   ·   any OS: python run.py
+./run.sh                        # or: python run.py
 ```
-`run.py` starts a Hardhat chain on :8545, deploys the contracts, starts the backend on :8000, seeds demo data, and serves the web app on :3000. The flags are `--no-browser`, `--simulator`, `--no-seed` and `--kill-ports`.
+
+**Windows 10 / 11** (Command Prompt; if needed: `winget install Python.Python.3.12` and `winget install OpenJS.NodeJS.LTS`)
+```bat
+git clone https://github.com/Suyash728/agri-chain.git && cd agri-chain
+py -3 -m venv .venv
+.venv\Scripts\pip install -r backend\requirements.txt -r trust-layer\requirements.txt -r hardware\requirements.txt
+cd contracts && npm install && cd ..\frontend && npm install && cd ..
+copy .env.example .env
+rem or .\run.ps1 in PowerShell, or double-click run.bat
+run.bat
+```
+`run.py` starts a Hardhat chain on :8545, deploys the contracts, starts the backend on :8000, seeds demo data, and serves the web app on :3000. The flags are `--no-browser`, `--simulator`, `--no-seed` and `--kill-ports`. On Windows, allow the Python and Node firewall prompts if you want other devices on your network to reach it.
 
 > [!WARNING]
 > Seeding **empties the database first**. If your `.env` points `DATABASE_URL` at a real Supabase project, run with `--no-seed`.
 
 ### With the physical sensor node
 ```bash
-.venv/bin/pio run -d hardware/test_pentad -t upload --upload-port /dev/ttyUSB0   # flash the ESP32
-./run_monitor.sh                                                                # sync flash + live dashboard
+.venv/bin/pio run -d hardware/test_pentad -t upload        # flash the ESP32 (port auto-detected)
+./run_monitor.sh                                           # sync flash + live dashboard
 ```
+```bat
+.venv\Scripts\pio run -d hardware\test_pentad -t upload
+run_monitor.bat
+```
+The serial port is detected automatically (`COM3`-style on Windows, `/dev/ttyUSB0` on Linux); pass `--upload-port` / `--port` to choose one. On Windows, if the board doesn't appear under **Device Manager → Ports**, install the CP210x or CH340 USB driver for your board.
 Link the sensor to a produce batch in **Logistics → Shipment Tracking → Manage Sensors** (or press `[B]` in the monitor). No hardware? Use `python simulator/simulate.py --virtual`.
 
 ## Tests
 ```bash
 cd contracts && npx hardhat test                    # 22 passing
 SQLITE_DB_PATH=/tmp/tl.db .venv/bin/pytest trust-layer/tests/     # 147 passing (use a DB copy)
+# Windows: copy backend\agrichain.db %TEMP%\tl.db && set "SQLITE_DB_PATH=%TEMP%\tl.db" && .venv\Scripts\pytest trust-layer\tests
 cd contracts && npx hardhat run scripts/benchmark_gas.cjs          # gas benchmark
 ```
 

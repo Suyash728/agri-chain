@@ -45,10 +45,23 @@ if sys.platform == "win32":
     # Enable ANSI escape sequences on Windows 10/11
     try:
         import ctypes
-        kernel32 = ctypes.windll.kernel32  # trustlayer: ignore[api-resolution] -- Windows-only, inside sys.platform guard
+        kernel32 = ctypes.windll.kernel32  # killscore: ignore[api-resolution] -- Windows-only, inside sys.platform guard
         kernel32.SetConsoleMode(kernel32.GetStdHandle(-11), 7)
-    except Exception:  # trustlayer: ignore[fail-open, composed] -- Windows ANSI colours are cosmetic
+    except Exception:  # killscore: ignore[fail-open, composed] -- Windows ANSI colours are cosmetic
         pass
+
+# Windows: a redirected stdout uses the ANSI code page (cp1252), which cannot encode the emoji
+# and rupee signs printed below. Replace what can't be encoded instead of crashing.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(errors="replace")
+    except (AttributeError, ValueError):  # killscore: ignore[fail-open, composed] -- stream is not a reconfigurable text stream
+        pass
+
+# Child Python processes (backend, simulator) write to log files. On Windows those default to the
+# ANSI code page too, so the first emoji or rupee sign they log would crash them. UTF-8 mode fixes
+# that and is harmless on Linux/macOS, where UTF-8 is already the default.
+CHILD_ENV = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
 
 ROOT_DIR = Path(__file__).resolve().parent
 CONTRACTS_DIR = ROOT_DIR / "contracts"
@@ -104,18 +117,22 @@ def kill_port(port: int):
     """Attempt to terminate any process listening on a port."""
     if sys.platform == "win32":
         try:
-            out = subprocess.check_output(f"netstat -ano | findstr :{port}", shell=True, text=True)
-            for line in out.strip().split("\n"):
+            out = subprocess.check_output(["netstat", "-ano", "-p", "TCP"], text=True, errors="replace")
+            pids = set()
+            for line in out.splitlines():
                 parts = line.split()
-                if len(parts) >= 5 and "LISTENING" in line:
-                    pid = parts[-1]
-                    subprocess.run(f"taskkill /F /PID {pid}", shell=True, capture_output=True)
-        except Exception:  # trustlayer: ignore[fail-open, composed] -- best-effort port cleanup; a busy port fails loudly at bind
+                # Proto  Local-Address  Foreign-Address  State  PID; match the local port exactly
+                # (a plain "findstr :800" would also hit :8000 and remote addresses).
+                if len(parts) >= 5 and parts[3] == "LISTENING" and parts[1].rsplit(":", 1)[-1] == str(port):
+                    pids.add(parts[4])
+            for pid in pids:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", pid], capture_output=True)
+        except Exception:  # killscore: ignore[fail-open, composed] -- best-effort port cleanup; a busy port fails loudly at bind
             pass
     else:
         try:
             subprocess.run(f"fuser -k {port}/tcp", shell=True, capture_output=True)
-        except Exception:  # trustlayer: ignore[fail-open, composed] -- best-effort port cleanup; a busy port fails loudly at bind
+        except Exception:  # killscore: ignore[fail-open, composed] -- best-effort port cleanup; a busy port fails loudly at bind
             pass
 
 def wait_for_http(url: str, timeout: float = 20.0, method: str = "GET", post_data: dict = None) -> bool:
@@ -148,7 +165,7 @@ def terminate_process(proc, name="Service"):
     except Exception:
         try:
             proc.terminate()
-        except Exception:  # trustlayer: ignore[fail-open, composed] -- process already gone
+        except Exception:  # killscore: ignore[fail-open, composed] -- process already gone
             pass
 
 def cleanup_all():
@@ -198,11 +215,11 @@ def main():
     # Check dependencies existence
     if not (FRONTEND_DIR / "node_modules").exists():
         print(f"\n{Colors.YELLOW}⚠️  Warning: frontend/node_modules not found. Running 'npm install' in frontend/...{Colors.RESET}")
-        subprocess.run([npm_bin, "install"], cwd=str(FRONTEND_DIR), check=True)
+        subprocess.run([npm_bin, "install"], cwd=str(FRONTEND_DIR), check=True, env=CHILD_ENV)
 
     if not (CONTRACTS_DIR / "node_modules").exists():
         print(f"\n{Colors.YELLOW}⚠️  Warning: contracts/node_modules not found. Running 'npm install' in contracts/...{Colors.RESET}")
-        subprocess.run([npm_bin, "install"], cwd=str(CONTRACTS_DIR), check=True)
+        subprocess.run([npm_bin, "install"], cwd=str(CONTRACTS_DIR), check=True, env=CHILD_ENV)
 
     # Port checks
     ports_to_check = [(8545, "Hardhat Blockchain Node"), (8000, "FastAPI Backend"), (3000, "Vite Frontend")]
@@ -223,13 +240,13 @@ def main():
     # Step 1: Start Hardhat Local Blockchain Node (Port 8545)
     # =========================================================================
     print(f"\n1. {Colors.CYAN}Starting Hardhat Local Blockchain Node (Port 8545)...{Colors.RESET}")
-    hardhat_log = open(LOGS_DIR / "hardhat.log", "w", encoding="utf-8")  # trustlayer: ignore[composed] -- stays open for the child process's lifetime
+    hardhat_log = open(LOGS_DIR / "hardhat.log", "w", encoding="utf-8")  # killscore: ignore[composed] -- stays open for the child process's lifetime
     
-    popen_kwargs = {"cwd": str(CONTRACTS_DIR), "stdout": hardhat_log, "stderr": hardhat_log}
+    popen_kwargs = {"cwd": str(CONTRACTS_DIR), "stdout": hardhat_log, "stderr": hardhat_log, "env": CHILD_ENV}
     if sys.platform != "win32":
         popen_kwargs["preexec_fn"] = os.setsid
     else:
-        popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # trustlayer: ignore[api-resolution] -- Windows-only branch
+        popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # killscore: ignore[api-resolution] -- Windows-only branch
 
     proc_hardhat = subprocess.Popen([npx_bin, "hardhat", "node"], **popen_kwargs)
     processes["Hardhat Blockchain Node"] = proc_hardhat
@@ -252,7 +269,8 @@ def main():
     # =========================================================================
     print(f"\n2. {Colors.CYAN}Deploying Modular Smart Contracts to Local Node...{Colors.RESET}")
     deploy_cmd = [npx_bin, "hardhat", "run", "scripts/deploy_amoy.cjs", "--network", "localhost"]
-    dep_res = subprocess.run(deploy_cmd, cwd=str(CONTRACTS_DIR), capture_output=True, text=True)
+    dep_res = subprocess.run(deploy_cmd, cwd=str(CONTRACTS_DIR), capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", env=CHILD_ENV)
     if dep_res.returncode != 0:
         print(f"{Colors.RED}❌ Contract deployment failed:{Colors.RESET}\n{dep_res.stderr or dep_res.stdout}")
         cleanup_all()
@@ -264,13 +282,13 @@ def main():
     # Step 3: Start FastAPI Backend & AI Trust Layer (Port 8000)
     # =========================================================================
     print(f"\n3. {Colors.CYAN}Starting FastAPI REST Backend & AI Trust Layer (Port 8000)...{Colors.RESET}")
-    backend_log = open(LOGS_DIR / "backend.log", "w", encoding="utf-8")  # trustlayer: ignore[composed] -- stays open for the child process's lifetime
+    backend_log = open(LOGS_DIR / "backend.log", "w", encoding="utf-8")  # killscore: ignore[composed] -- stays open for the child process's lifetime
     
-    popen_kwargs_backend = {"cwd": str(BACKEND_DIR), "stdout": backend_log, "stderr": backend_log}
+    popen_kwargs_backend = {"cwd": str(BACKEND_DIR), "stdout": backend_log, "stderr": backend_log, "env": CHILD_ENV}
     if sys.platform != "win32":
         popen_kwargs_backend["preexec_fn"] = os.setsid
     else:
-        popen_kwargs_backend["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # trustlayer: ignore[api-resolution] -- Windows-only branch
+        popen_kwargs_backend["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # killscore: ignore[api-resolution] -- Windows-only branch
 
     backend_cmd = [python_bin, "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
     proc_backend = subprocess.Popen(backend_cmd, **popen_kwargs_backend)
@@ -301,13 +319,13 @@ def main():
     # Step 5: Start Vite + React 18 Frontend (Port 3000)
     # =========================================================================
     print(f"\n5. {Colors.CYAN}Starting Vite + React 18 Web Client (Port 3000)...{Colors.RESET}")
-    frontend_log = open(LOGS_DIR / "frontend.log", "w", encoding="utf-8")  # trustlayer: ignore[composed] -- stays open for the child process's lifetime
+    frontend_log = open(LOGS_DIR / "frontend.log", "w", encoding="utf-8")  # killscore: ignore[composed] -- stays open for the child process's lifetime
     
-    popen_kwargs_frontend = {"cwd": str(FRONTEND_DIR), "stdout": frontend_log, "stderr": frontend_log}
+    popen_kwargs_frontend = {"cwd": str(FRONTEND_DIR), "stdout": frontend_log, "stderr": frontend_log, "env": CHILD_ENV}
     if sys.platform != "win32":
         popen_kwargs_frontend["preexec_fn"] = os.setsid
     else:
-        popen_kwargs_frontend["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # trustlayer: ignore[api-resolution] -- Windows-only branch
+        popen_kwargs_frontend["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # killscore: ignore[api-resolution] -- Windows-only branch
 
     frontend_cmd = [npm_bin, "run", "dev", "--", "--host", "0.0.0.0", "--port", "3000"]
     proc_frontend = subprocess.Popen(frontend_cmd, **popen_kwargs_frontend)
@@ -322,13 +340,13 @@ def main():
     # Optional simulator
     if args.simulator:
         print(f"\n6. {Colors.CYAN}Launching IoT Telemetry Simulator in background...{Colors.RESET}")
-        sim_log = open(LOGS_DIR / "simulator.log", "w", encoding="utf-8")  # trustlayer: ignore[composed] -- stays open for the child process's lifetime
-        sim_kwargs = {"cwd": str(ROOT_DIR), "stdout": sim_log, "stderr": sim_log}
+        sim_log = open(LOGS_DIR / "simulator.log", "w", encoding="utf-8")  # killscore: ignore[composed] -- stays open for the child process's lifetime
+        sim_kwargs = {"cwd": str(ROOT_DIR), "stdout": sim_log, "stderr": sim_log, "env": CHILD_ENV}
         if sys.platform != "win32":
             sim_kwargs["preexec_fn"] = os.setsid
         else:
-            sim_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # trustlayer: ignore[api-resolution] -- Windows-only branch
-        proc_sim = subprocess.Popen([python_bin, "hardware/simulate_esp32.py", "--mode", "demo"], **sim_kwargs)
+            sim_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # killscore: ignore[api-resolution] -- Windows-only branch
+        proc_sim = subprocess.Popen([python_bin, str(ROOT_DIR / "hardware" / "simulate_esp32.py"), "--mode", "demo"], **sim_kwargs)
         processes["IoT Simulator"] = proc_sim
         print(f"   {Colors.GREEN}✔ IoT Telemetry streaming to /telemetry{Colors.RESET}")
 

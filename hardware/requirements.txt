@@ -1,0 +1,7 @@
+# Host-side tools for the physical ESP32 node (monitor_live.py, firmware flashing).
+# Install into the same .venv as the backend:
+#   Linux/macOS:  .venv/bin/pip install -r hardware/requirements.txt
+#   Windows:      .venv\Scripts\pip install -r hardware\requirements.txt
+pyserial==3.5
+rich==15.0.0
+platformio==6.2.0
