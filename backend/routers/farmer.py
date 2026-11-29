@@ -1,32 +1,19 @@
-import math
-import time
-import json
-import uuid
-import socket
-import hashlib
-from datetime import datetime, timezone, timedelta
-from typing import Optional, List, Union, Dict, Any
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Query, Body, File, UploadFile, Form, Response
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException
 
 import chain
-import ipfs
-from db import get_connection, DB_PATH
+from db import get_connection
 from common import (
     PARTICIPANT_ADDRESSES,
-    SENSOR_CORRUPTION_CODES,
-    COLD_CHAIN_POLICY_BREACH_CODES,
-    REASON_CODE_LABELS,
-    ROLE_TO_ONCHAIN_MAP,
     format_local_timestamp,
-    get_local_lan_ip,
-    insert_quarantine_entry,
     _parse_batch_meta,
     _resolve_category_id,
-    _resolve_crop_icon,
 )
 from schemas import *
+
+import logging
+logger = logging.getLogger("agrichain.farmer")
 
 router = APIRouter()
 
@@ -144,16 +131,9 @@ def get_farmer_crops():
             total_tonnes = 0.0
             total_val = 0
             for c in cat["crops"]:
-                try:
-                    q_str = c["quantity"].split()[0]
-                    total_tonnes += float(q_str)
-                except:
-                    total_tonnes += 0.5
-                try:
-                    v_str = c["value"].replace("₹", "").replace(",", "").strip()
-                    total_val += int(float(v_str))
-                except:
-                    total_val += 2500
+                # Both strings were formatted from numbers just above, so they always parse.
+                total_tonnes += float(c["quantity"].split()[0])
+                total_val += int(float(c["value"].replace("₹", "").replace(",", "").strip()))
 
             result.append({
                 "id": cat["id"],
@@ -248,20 +228,30 @@ def get_farmer_quality_rating():
         doc_count_row = conn.execute("SELECT count(*) as cnt FROM batch_documents").fetchone()
         doc_count = doc_count_row["cnt"] if isinstance(doc_count_row, dict) else (doc_count_row[0] if doc_count_row else 0)
 
-        reviews_row = conn.execute("SELECT count(*) as cnt, COALESCE(AVG(rating), 4.9) as avg_rating FROM batch_reviews").fetchone()
-        if isinstance(reviews_row, dict):
-            review_count = reviews_row.get("cnt", 0)
-            avg_rating = round(float(reviews_row.get("avg_rating") or 4.9), 1)
-        else:
-            review_count = reviews_row[0] if reviews_row else 0
-            avg_rating = round(float(reviews_row[1] if reviews_row and reviews_row[1] is not None else 4.9), 1)
+        reviews_row = conn.execute("SELECT count(*) as cnt, AVG(rating) as avg_rating FROM batch_reviews").fetchone()
+        review_count = int(reviews_row["cnt"] or 0) if reviews_row else 0
+        # No reviews -> no rating (was a default 4.9)
+        avg_rating = round(float(reviews_row["avg_rating"]), 1) if review_count and reviews_row["avg_rating"] is not None else None
+
+        doc_rows = conn.execute(
+            "SELECT batch_id, doc_type, ipfs_cid, file_name, uploaded_at, tx_hash FROM batch_documents ORDER BY id DESC LIMIT 12"
+        ).fetchall()
+        certificates = [{
+            "docType": d["doc_type"],
+            "fileName": d["file_name"],
+            "cid": str(d["ipfs_cid"]).replace("ipfs://", ""),
+            "batchId": d["batch_id"],
+            "authority": f"Batch #{d['batch_id']}",
+            "validTill": format_local_timestamp(d["uploaded_at"], "%d %b %Y"),
+            "status": "Anchored On-Chain" if d["tx_hash"] else "Stored (not anchored)",
+        } for d in doc_rows]
 
         score = 98 if batch_count > 0 else 0
         level = "Grade A+ Producer" if batch_count > 0 else "Awaiting Harvest"
         status = "Certified Origin & Verified Harvest" if batch_count > 0 else "No Batches Registered"
 
-        cert_status = f"{doc_count} Verified Certificates (IPFS)" if doc_count > 0 else "GAP & Organic Certs Anchored"
-        buyer_status = f"{avg_rating}/5.0 ★ ({review_count} Buyer Reviews)" if review_count > 0 else "4.9/5.0 ★ (Verified Marketplace Reviews)"
+        cert_status = f"{doc_count} Certificate(s) on IPFS" if doc_count > 0 else "No certificates uploaded yet"
+        buyer_status = f"{avg_rating}/5.0 ★ ({review_count} Buyer Reviews)" if review_count > 0 else "No buyer reviews yet"
 
         return {
             "score": score,
@@ -273,6 +263,7 @@ def get_farmer_quality_rating():
             "anchoredDocs": doc_count,
             "reviewCount": review_count,
             "avgRating": avg_rating,
+            "certificates": certificates,
             "aiVerificationDetails": [
                 {"title": "Harvest Quality Grade", "status": "Grade A (Export / Prime Standard)"},
                 {"title": "Farm Certifications (IPFS)", "status": cert_status},
@@ -544,7 +535,7 @@ def confirm_farmer_order(batch_id: str):
         to_holder = "Safexpress Cold Chain Logistics"
         price_paise = last_event["price_paise"] if (last_event and last_event["price_paise"]) else 0
         now_str = datetime.now(timezone.utc).strftime("%d %b, %Y • %I:%M %p")
-        tx_hash = "0x" + hashlib.sha256(f"{real_batch_id}:CONFIRMED:{time.time()}".encode()).hexdigest()
+        tx_hash = None
 
         try:
             if chain and hasattr(chain, "transfer_custody"):
@@ -556,8 +547,8 @@ def confirm_farmer_order(batch_id: str):
                 )
                 if onchain_tx:
                     tx_hash = onchain_tx
-        except Exception:
-            pass
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"On-chain custody transfer failed: {e}")
 
         conn.execute(
             """
@@ -604,7 +595,7 @@ def complete_farmer_order(batch_id: str):
         to_holder = "Consumer Doorstep Delivery"
         price_paise = last_event["price_paise"] if (last_event and last_event["price_paise"]) else 0
         now_str = datetime.now(timezone.utc).strftime("%d %b, %Y • %I:%M %p")
-        tx_hash = "0x" + hashlib.sha256(f"{real_batch_id}:SOLD:{time.time()}".encode()).hexdigest()
+        tx_hash = None
 
         try:
             if chain and hasattr(chain, "transfer_custody"):
@@ -616,8 +607,8 @@ def complete_farmer_order(batch_id: str):
                 )
                 if onchain_tx:
                     tx_hash = onchain_tx
-        except Exception:
-            pass
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"On-chain custody transfer failed: {e}")
 
         conn.execute(
             """
@@ -700,9 +691,9 @@ def get_farmer_shipments():
             transporter = r["to_holder"] if state != "REGISTERED" else "Safexpress Cold Chain (Assigned)"
 
             shipments.append({
-                "id": f"SHP-{b_id[:8]}",
+                "id": f"SHP-{b_id}",
                 "batchId": b_id,
-                "orderId": f"ORD-{b_id[:8]}",
+                "orderId": f"ORD-{b_id}",
                 "cropName": r["crop_name"].title(),
                 "transporter": transporter,
                 "date": format_local_timestamp(r["occurred_at"]) if r["occurred_at"] else "Today",

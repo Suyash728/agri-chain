@@ -2,7 +2,7 @@
 """
 AgriChain 7-Subsystem Real-Time Edge Node Mission Control Dashboard
 Features:
-- Live serial telemetry from the ESP32 (default /dev/ttyUSB0, 115200 baud)
+- Live serial telemetry from the ESP32 (port auto-detected: COMx on Windows, /dev/ttyUSB0 on Linux; 115200 baud)
 - Connects WITHOUT resetting the board, so the device's uptime/time anchor survives the plug-in
 - Two-phase LittleFS sync: records are written to transit_logs/ and fsync'd BEFORE the device
   is told (CMD:ACK:<n>) to delete them; any mismatch leaves the flash untouched
@@ -20,9 +20,6 @@ import time
 import json
 import hashlib
 import argparse
-import select
-import termios
-import tty
 import threading
 import queue
 import urllib.request
@@ -34,6 +31,7 @@ from datetime import datetime, timezone
 from typing import Callable, Optional
 
 import serial
+import serial.tools.list_ports
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
@@ -41,7 +39,18 @@ from rich.layout import Layout
 from rich.live import Live
 from rich.text import Text
 
-DEFAULT_PORT = '/dev/ttyUSB0'
+IS_WINDOWS = sys.platform == "win32"
+if IS_WINDOWS:
+    import msvcrt  # killscore: ignore[api-resolution] -- Windows standard library, absent on Linux by design
+else:
+    import select
+    import termios
+    import tty
+
+# USB-serial bridges used on ESP32 DevKit boards: Silicon Labs CP210x, WCH CH340/CH9102, FTDI,
+# and the ESP32-S2/S3/C3 native USB (Espressif). Used to pick the right port automatically.
+ESP32_USB_VIDS = {0x10C4, 0x1A86, 0x0403, 0x303A}
+LINUX_FALLBACK_PORT = '/dev/ttyUSB0'
 BAUD = 115200
 DEFAULT_BACKEND = os.environ.get('AGRICHAIN_BACKEND_URL', 'http://localhost:8000')
 # Sent as X-Device-Key; required when the backend runs with APP_ENV=production.
@@ -262,8 +271,41 @@ class LinkLost(Exception):
     pass
 
 
+def detect_port():
+    """The ESP32's serial port: the first port with a known ESP32 USB bridge, else the only port.
+
+    Windows names ports COM3, COM4, ...; Linux uses /dev/ttyUSB0 or /dev/ttyACM0; macOS
+    /dev/cu.usbserial-*. Returns None when nothing plausible is plugged in.
+    """
+    ports = list(serial.tools.list_ports.comports())
+    for p in ports:
+        if p.vid in ESP32_USB_VIDS:
+            return p.device
+    usb = [p for p in ports if p.vid is not None]   # skip built-in legacy ports (COM1, /dev/ttyS0)
+    if len(usb) == 1:
+        return usb[0].device
+    if not IS_WINDOWS and os.path.exists(LINUX_FALLBACK_PORT):
+        return LINUX_FALLBACK_PORT
+    return None
+
+
+def list_ports_text():
+    usb = [p for p in serial.tools.list_ports.comports() if p.vid is not None]
+    if not usb:
+        return "no USB serial ports found"
+    return "; ".join(f"{p.device} ({p.description})" for p in usb)
+
+
 def describe_serial_error(port, exc):
     msg = str(exc)
+    if IS_WINDOWS:
+        # Windows reports a port held by another program as "Access is denied" (PermissionError 13).
+        if "Access is denied" in msg or "PermissionError" in msg:
+            return f"{port} is in use by another program (close Arduino IDE / PlatformIO monitor / PuTTY)"
+        if "FileNotFoundError" in msg or "cannot find the file" in msg:
+            return (f"{port} not found — is the ESP32 plugged in? Check Device Manager > Ports "
+                    f"(install the CP210x or CH340 driver if it isn't listed). Available: {list_ports_text()}")
+        return msg
     if "Permission denied" in msg or getattr(exc, "errno", None) == 13:
         return (f"permission denied on {port} — add your user to the 'uucp' (Arch) or 'dialout' "
                 f"(Debian/Ubuntu) group, then log out and back in")
@@ -302,7 +344,7 @@ class SerialLink:
         if self.ser is not None:
             try:
                 self.ser.close()
-            except Exception:
+            except Exception:  # killscore: ignore[fail-open, composed] -- closing anyway
                 pass
         self.ser = None
 
@@ -605,7 +647,7 @@ def backend_worker(backend_url, telemetry_queue, backend_state, events, stop_eve
                     try:
                         post_json(f"{backend_url}/devices/register",
                                   {"device_id": DEVICE_ID, "label": "ESP32 Crate Node (physical)", "kind": "HARDWARE"}, 3.0)
-                    except (urllib.error.URLError, OSError, ValueError):
+                    except (urllib.error.URLError, OSError, ValueError):  # killscore: ignore[fail-open, composed] -- next 5 s poll retries the registration
                         pass
             except (urllib.error.URLError, OSError, ValueError):
                 backend_state["link_poll_ok"] = False
@@ -886,8 +928,11 @@ def format_sensor_table(data, batch_info, backend_state):
 # KEYBOARD
 # ==============================================================================
 def keyboard_listener(cmd_queue, stop_event):
-    """Daemon thread reading non-blocking keypresses via termios/tty on Linux."""
+    """Daemon thread reading non-blocking keypresses (msvcrt on Windows, termios/tty elsewhere)."""
     if not sys.stdin.isatty():
+        return
+    if IS_WINDOWS:
+        _keyboard_listener_windows(cmd_queue, stop_event)
         return
     fd = sys.stdin.fileno()
     try:
@@ -906,8 +951,20 @@ def keyboard_listener(cmd_queue, stop_event):
     finally:
         try:
             termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
-        except termios.error:
+        except termios.error:  # killscore: ignore[fail-open, composed] -- terminal already gone
             pass
+
+
+def _keyboard_listener_windows(cmd_queue, stop_event):
+    while not stop_event.is_set():
+        if msvcrt.kbhit():
+            ch = msvcrt.getwch()
+            if ch in ("\x00", "\xe0"):     # arrow / function keys arrive as two codes; ignore them
+                msvcrt.getwch()
+                continue
+            cmd_queue.put(ch.lower())
+        else:
+            time.sleep(0.05)
 
 
 # ==============================================================================
@@ -994,7 +1051,8 @@ def render_batch_picker(picker, current):
 def main():
     global DEVICE_KEY, DEVICE_ID
     parser = argparse.ArgumentParser(description="AgriChain Real-Time Telemetry Monitor")
-    parser.add_argument("--port", default=DEFAULT_PORT, help=f"Serial port (default {DEFAULT_PORT})")
+    parser.add_argument("--port", default=None,
+                        help="Serial port, e.g. COM3 on Windows or /dev/ttyUSB0 on Linux (default: auto-detect the ESP32)")
     parser.add_argument("--backend", default=DEFAULT_BACKEND,
                         help=f"FastAPI base URL (default {DEFAULT_BACKEND}; env AGRICHAIN_BACKEND_URL)")
     parser.add_argument("--device-key", default=DEVICE_KEY,
@@ -1010,6 +1068,13 @@ def main():
     args = parser.parse_args()
     DEVICE_KEY = args.device_key
     DEVICE_ID = args.device_id
+    if args.port is None:
+        args.port = detect_port()
+        if args.port is None:
+            console.print(f"[bold red]No ESP32 serial port found[/] ({list_ports_text()}). "
+                          f"Plug the board in, or pass --port (e.g. --port COM3 on Windows).")
+            sys.exit(1)
+        console.print(f"[dim]Using serial port {args.port} (auto-detected; override with --port)[/]")
     args.backend = args.backend.rstrip("/")
 
     console.print(Panel(
@@ -1086,7 +1151,7 @@ def main():
     def on_json(line):
         try:
             current_data.update(json.loads(line[5:]))
-        except ValueError:
+        except ValueError:  # killscore: ignore[fail-open, composed] -- partial serial line; next packet arrives in 1 s
             pass
 
     def handshake(log_fn, allow_clear):
@@ -1263,7 +1328,7 @@ def main():
                             else:
                                 clear_armed_until = time.time() + 3.0
                                 log("⚠️ [FLASH] Press [C] again within 3s to DELETE flash records without downloading them")
-                    except LinkLost:
+                    except LinkLost:  # killscore: ignore[fail-open, composed] -- reconnect logic below handles it
                         pass  # handled by the reconnect logic below
 
                 # 2. Serial ingestion / reconnect
@@ -1326,7 +1391,7 @@ def main():
                                 if active["link"]:   # unlinked: nothing to attribute live readings to
                                     try:
                                         telemetry_queue.put_nowait((packet, active["link"]))
-                                    except queue.Full:
+                                    except queue.Full:  # killscore: ignore[fail-open, composed] -- live packets are best-effort; flash keeps the record
                                         pass  # backend far behind; live packets are best-effort (flash holds the record)
                     elif line.startswith(("STORAGE_", "OFFLINE_ACK_REJECTED", "CMD_")):
                         log(f"📟 [DEVICE] {line}")
@@ -1390,7 +1455,7 @@ def main():
                 footer_text.append("[Q] ", style="bold bright_red")
                 footer_text.append("Quit", style="white")
                 layout["footer"].update(Panel(footer_text, style="bright_blue"))
-    except KeyboardInterrupt:
+    except KeyboardInterrupt:  # killscore: ignore[fail-open, composed] -- Ctrl-C is the normal way to quit
         pass
     finally:
         stop_event.set()

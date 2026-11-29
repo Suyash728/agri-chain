@@ -1,10 +1,9 @@
+import os
 import socket
+from zoneinfo import ZoneInfo
 import hashlib
-import json
-import math
-from datetime import datetime, timezone, timedelta
-from typing import Optional, Tuple, Dict, Any
-from db import get_connection
+from datetime import datetime, timezone
+from typing import Optional
 
 PARTICIPANT_ADDRESSES = {
     "farmer": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
@@ -16,22 +15,37 @@ PARTICIPANT_ADDRESSES = {
 }
 
 
-def format_local_timestamp(dt_val, fmt="%Y-%m-%d %H:%M") -> str:
-    """Converts a database datetime or ISO string from UTC to local system time (IST, UTC+5:30)."""
-    if not dt_val:
-        return ""
+# Timestamps are stored in UTC and shown in the business timezone (IST by default), independent of
+# the server's own timezone: Render and most hosts run in UTC.
+DISPLAY_TZ = ZoneInfo(os.getenv("APP_TIMEZONE", "Asia/Kolkata"))
+
+
+def _as_utc_datetime(dt_val):
+    """DB value (SQLite naive-UTC string or Postgres datetime) -> aware UTC datetime, or None."""
     if isinstance(dt_val, str):
         try:
-            clean_str = dt_val.replace("Z", "+00:00")
-            dt_val = datetime.fromisoformat(clean_str)
-        except Exception:
-            return dt_val[:16]
+            dt_val = datetime.fromisoformat(dt_val.replace("Z", "+00:00"))
+        except ValueError:
+            return None
     if isinstance(dt_val, datetime):
-        if dt_val.tzinfo is None:
-            dt_val = dt_val.replace(tzinfo=timezone.utc)
-        local_dt = dt_val.astimezone()
-        return local_dt.strftime(fmt)
-    return str(dt_val)[:16]
+        return dt_val if dt_val.tzinfo else dt_val.replace(tzinfo=timezone.utc)
+    return None
+
+
+def format_local_timestamp(dt_val, fmt="%Y-%m-%d %H:%M") -> str:
+    """Format a stored UTC timestamp in DISPLAY_TZ (APP_TIMEZONE, default Asia/Kolkata)."""
+    if not dt_val:
+        return ""
+    dt = _as_utc_datetime(dt_val)
+    if dt is None:
+        return str(dt_val)[:16]
+    return dt.astimezone(DISPLAY_TZ).strftime(fmt)
+
+
+def iso_utc(dt_val) -> Optional[str]:
+    """Unambiguous UTC ISO-8601 timestamp for client-side calculations (e.g. "5m ago")."""
+    dt = _as_utc_datetime(dt_val) if dt_val else None
+    return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z") if dt else None
 
 
 def get_local_lan_ip():
@@ -133,26 +147,36 @@ REASON_CODE_LABELS = {
 }
 
 
+def _meta_float(text) -> Optional[float]:
+    """Float from an origin_farm metadata value, or None when it isn't a number."""
+    try:
+        return float(str(text).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def origin_meta_value(origin, key: str) -> Optional[float]:
+    """Numeric `key=` field from an origin_farm string ("Farm||cat=..||qty=..||price=.."), or None."""
+    for part in str(origin or "").split("||"):
+        part = part.strip()
+        if part.startswith(f"{key}="):
+            return _meta_float(part[len(key) + 1:])
+    return None
+
+
 def _parse_batch_meta(b):
-    origin = b["origin_farm"] if "origin_farm" in b.keys() else ""
+    origin = b["origin_farm"] if "origin_farm" in b.keys() else ""  # killscore: ignore[composed] -- sqlite3.Row: `in row` tests values, so .keys() is required
     cat = ""
     qty = 0.5
     price = 2500.0
     if "||cat=" in origin:
-        parts = origin.split("||")
-        for part in parts:
+        for part in origin.split("||"):
             if part.startswith("cat="):
                 cat = part.replace("cat=", "").strip()
-            elif part.startswith("qty="):
-                try:
-                    qty = float(part.replace("qty=", "").strip())
-                except:
-                    pass
-            elif part.startswith("price="):
-                try:
-                    price = float(part.replace("price=", "").strip())
-                except:
-                    pass
+        parsed_qty = origin_meta_value(origin, "qty")
+        parsed_price = origin_meta_value(origin, "price")
+        qty = parsed_qty if parsed_qty is not None else qty
+        price = parsed_price if parsed_price is not None else price
     return cat, qty, price
 
 

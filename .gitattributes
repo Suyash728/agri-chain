@@ -1,0 +1,6 @@
+# Line endings that must not depend on each developer's core.autocrlf setting.
+# Windows cmd.exe misparses labels/GOTO in LF batch files; bash refuses CRLF shell scripts.
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+*.ps1   text eol=crlf
+*.sh    text eol=lf

@@ -1,32 +1,22 @@
-import math
 import time
-import json
 import uuid
-import socket
-import hashlib
-from datetime import datetime, timezone, timedelta
-from typing import Optional, List, Union, Dict, Any
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Query, Body, File, UploadFile, Form, Response
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException
 
 import chain
-import ipfs
-from db import get_connection, DB_PATH
+from db import get_connection
 from common import (
     PARTICIPANT_ADDRESSES,
-    SENSOR_CORRUPTION_CODES,
-    COLD_CHAIN_POLICY_BREACH_CODES,
-    REASON_CODE_LABELS,
-    ROLE_TO_ONCHAIN_MAP,
     format_local_timestamp,
-    get_local_lan_ip,
-    insert_quarantine_entry,
     _parse_batch_meta,
     _resolve_category_id,
     _resolve_crop_icon,
 )
 from schemas import *
+
+import logging
+logger = logging.getLogger("agrichain.consumer")
 
 router = APIRouter()
 
@@ -60,17 +50,17 @@ def get_all_consumer_reviews():
                 "origin": r["origin_farm"],
                 "author": short_addr,
                 "badge": "Verified Buyer (On-Chain SOLD)",
-                "date": str(r["created_at"])[:10],
+                "date": format_local_timestamp(r["created_at"], "%Y-%m-%d"),
                 "comment": r["comment"] or "Verified cold-chain journey backed by cryptographic proof.",
                 "rating": rating,
                 "freshnessScore": r["freshness_score"] or 95,
             })
 
         total_rev = len(reviews)
-        avg_rating = round(total_rating / total_rev, 1) if total_rev else 5.0
+        avg_rating = round(total_rating / total_rev, 1) if total_rev else None
         breakdown = []
         for s in [5, 4, 3, 2, 1]:
-            pct = round((star_counts[s] / total_rev) * 100) if total_rev else (100 if s == 5 else 0)
+            pct = round((star_counts[s] / total_rev) * 100) if total_rev else 0
             breakdown.append({"stars": s, "percentage": pct, "count": star_counts[s]})
 
         return {
@@ -209,8 +199,8 @@ def get_consumer_products():
                 rating = round(float(rev_stat["avg_rating"]), 1)
                 rev_count = int(rev_stat["cnt"])
             else:
-                rating = 4.8
-                rev_count = 14 + (idx * 3)
+                rating = None      # no reviews yet (was 4.8 with an invented count)
+                rev_count = 0
 
             products.append({
                 "id": f"prod-{b_id}",
@@ -222,7 +212,7 @@ def get_consumer_products():
                 "rating": rating,
                 "reviewsCount": rev_count,
                 "category": cat,
-                "isBestSeller": (idx % 2 == 0) or rating >= 4.8,
+                "isBestSeller": rating is not None and rating >= 4.5 and rev_count >= 3,
                 "isFavorite": idx % 3 == 0,
                 "image": img,
                 "origin": farm_clean,
@@ -267,7 +257,7 @@ def get_consumer_orders():
             orders.append({
                 "id": f"ORD-{b_id}",
                 "batchId": b_id,
-                "date": r["occurred_at"] or "20 Oct, 2026",
+                "date": format_local_timestamp(r["occurred_at"], "%d %b, %Y") if r["occurred_at"] else "",
                 "status": status,
                 "statusBg": status_bg,
                 "total": amt,
@@ -398,8 +388,8 @@ def post_consumer_checkout(payload: ConsumerCheckoutPayload):
                         b_id = f"BATCH-CLEAN-{int(time.time())}"
                         try:
                             chain.register_batch(b_id, item.name, "Certified Organic Farm, Nashik", "2026-10-24", PARTICIPANT_ADDRESSES["farmer"])
-                        except Exception:
-                            pass
+                        except Exception as e:
+                            logger.warning("On-chain register_batch for %s failed: %s", b_id, e)
                         conn.execute(
                             "INSERT INTO batches (batch_id, crop_name, origin_farm, harvest_date, farmer_name) VALUES (?, ?, 'Certified Organic Farm, Nashik', '2026-10-24', 'Rahul Patil')",
                             (b_id, item.name)
@@ -435,9 +425,7 @@ def post_consumer_checkout(payload: ConsumerCheckoutPayload):
             except Exception as e:
                 logger.warning("On-chain transfer to SOLD: %s", e)
 
-            if not tx_hash:
-                tx_hash = "0x" + hashlib.sha256(f"{b_id}:SOLD:{time.time()}".encode()).hexdigest()
-
+            # No fabricated hash: if the chain write failed, the event is recorded as not anchored (NULL).
             conn.execute(
                 """
                 INSERT INTO custody_events (batch_id, from_holder, to_holder, state, price_paise, occurred_at, tx_hash)
@@ -446,21 +434,16 @@ def post_consumer_checkout(payload: ConsumerCheckoutPayload):
                 (b_id, from_holder, to_holder, price_paise, now_ts, tx_hash)
             )
 
-            # Provision verified customer review
-            existing_rev = conn.execute("SELECT id FROM batch_reviews WHERE batch_id = ?", (b_id,)).fetchone()
-            if not existing_rev:
-                conn.execute(
-                    """
-                    INSERT INTO batch_reviews (batch_id, rating, comment, freshness_score, reviewer_address)
-                    VALUES (?, 5, 'Super fresh and sweet produce! Farm-to-doorstep traceability verified on blockchain.', 99, ?)
-                    """,
-                    (b_id, PARTICIPANT_ADDRESSES["consumer"])
-                )
-
             processed_orders.append({"batchId": b_id, "name": item.name, "txHash": tx_hash})
 
         conn.commit()
 
+        unanchored = sum(1 for o in processed_orders if not o["txHash"])
+        message = (
+            "Order successfully placed and verified on-chain."
+            if unanchored == 0
+            else f"Order placed. On-chain anchoring failed for {unanchored} item(s); they are recorded without a transaction hash."
+        )
         return {
             "success": True,
             "order_id": f"ORD-CUST-{int(time.time())}",
@@ -468,7 +451,8 @@ def post_consumer_checkout(payload: ConsumerCheckoutPayload):
             "orders": processed_orders,
             "total_amount": payload.total_amount,
             "delivery_address": payload.delivery_address,
-            "message": "Order successfully placed and verified on-chain."
+            "anchored": unanchored == 0,
+            "message": message,
         }
     finally:
         conn.close()
