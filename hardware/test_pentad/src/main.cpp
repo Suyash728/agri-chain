@@ -377,6 +377,10 @@ OpticsMetrics readOptics() {
   float mv;
   sampleAdc(PIN_LDR, &o.avgAdc, &mv);
   o.voltage = mv / 1000.0f;
+  // LDR divider on this board pulls high in darkness and low under light; invert so higher ADC = brighter light
+  o.avgAdc = 4095.0f - o.avgAdc;
+  if (o.avgAdc < 0.0f) o.avgAdc = 0.0f;
+  if (o.avgAdc > 4095.0f) o.avgAdc = 4095.0f;
   o.lightPct = (o.avgAdc / 4095.0f) * 100.0f;
 
   // Realistic optical Lux scaling for GL5528 photoresistor

@@ -88,7 +88,7 @@ async function main() {
   console.log("\n6. Seeding initial on-chain crop policies...");
   await (await policyConfig.setPolicy("tomato", 20, 80, 85, 95)).wait(); // 2.0°C to 8.0°C
   await (await policyConfig.setPolicy("mango", 100, 150, 85, 90)).wait(); // 10.0°C to 15.0°C
-  await (await policyConfig.setPolicy("wheat", 150, 250, 50, 70)).wait(); // 15.0°C to 25.0°C
+  await (await policyConfig.setPolicy("wheat", 150, 300, 40, 70)).wait(); // 15.0°C to 30.0°C
   console.log("   Initial policies for tomato, mango, wheat seeded.");
 
   const deploymentData = {

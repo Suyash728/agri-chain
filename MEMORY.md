@@ -79,3 +79,4 @@ Dated record of what changed and **why**, newest first. It is not a specificatio
   - The quarantine log was separated from on-chain breach recording, and the IsoLog hash chain added.
   - The reference-repository review, quality scoring, God Mode and the presenter walkthrough were also added.
 - **Nov 2026:** `main.py` was split into routers, the cross-platform runners (`run.sh`/`run.bat`/`run.ps1`/`run.py`) were added, and CLAUDE.md was created.
+- **2026-12-01:** Inverted LDR ADC (`4095.0f - o.avgAdc`) in `hardware/test_pentad/src/main.cpp` (`readOptics`) to match the active-low-in-light divider on the hardware node (dark = `Sealed`, bright light = `OPENED`), and pinned `platform = espressif32 @ ~6.9.0` in `hardware/test_pentad/platformio.ini` because `espressif32@9.0.0` broke `mbedtls/sha256.h`. Updated `wheat`/`rice` grain policy to `15.0–30.0°C`, `40.0–70.0% RH` (`backend/db.py`, `trust-layer/app/services/policy.py`, `contracts/scripts/deploy_amoy.cjs`).
