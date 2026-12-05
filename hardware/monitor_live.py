@@ -168,13 +168,47 @@ def to_backend_reading(rec, batch_info, timestamp_iso, last_fix, prev_shocks=Non
 
 def build_batch_readings(records, batch_info, anchor):
     """Convert synced flash records (oldest first) into backend readings."""
-    readings, last_fix, prev_shocks, prev_boot = [], None, None, None
-    for rec in records:
-        if "_unparseable" in rec or rec.get("temp") is None or rec.get("hum") is None:
+    valid = [r for r in records if "_unparseable" not in r and r.get("temp") is not None and r.get("hum") is not None]
+    # Resolve timestamps, estimating relative wall time from up_ms for prior boot sessions (e.g. power-bank runs)
+    resolved_ts = [resolve_timestamp(rec, anchor)[0] for rec in valid]
+    anchor_time = anchor.host_time if (anchor is not None and anchor.host_time) else time.time()
+    # Walk backwards by boot session so any session with unknown wall-clock ts ends just before the next known time
+    next_bound = anchor_time - 2.0
+    i = len(valid) - 1
+    while i >= 0:
+        if resolved_ts[i] is not None:
+            try:
+                next_bound = min(next_bound, datetime.fromisoformat(resolved_ts[i]).timestamp() - 1.0)
+            except ValueError:
+                pass
+            i -= 1
             continue
+        boot_id = valid[i].get("boot")
+        j = i
+        while j > 0 and resolved_ts[j - 1] is None and valid[j - 1].get("boot") == boot_id:
+            j -= 1
+        group = valid[j:i + 1]
+        ups = [r.get("up_ms") for r in group if isinstance(r.get("up_ms"), (int, float))]
+        if ups:
+            max_up = max(ups)
+            for k in range(j, i + 1):
+                up = valid[k].get("up_ms")
+                if isinstance(up, (int, float)):
+                    t = next_bound - (max_up - up) / 1000.0
+                    resolved_ts[k] = datetime.fromtimestamp(t, timezone.utc).isoformat()
+            span = (max_up - min(ups)) / 1000.0
+            next_bound = next_bound - span - 2.0
+        else:
+            # No up_ms: space 1s apart ending at next_bound
+            for idx, k in enumerate(range(i, j - 1, -1)):
+                resolved_ts[k] = datetime.fromtimestamp(next_bound - idx, timezone.utc).isoformat()
+            next_bound = next_bound - len(group) - 2.0
+        i = j - 1
+
+    readings, last_fix, prev_shocks, prev_boot = [], None, None, None
+    for rec, ts_iso in zip(valid, resolved_ts):
         if rec.get("boot") != prev_boot:          # shock counter restarts with each boot
             prev_shocks, prev_boot = None, rec.get("boot")
-        ts_iso, _ = resolve_timestamp(rec, anchor)
         readings.append(to_backend_reading(rec, batch_info, ts_iso, last_fix, prev_shocks))
         if rec.get("gps_fix"):
             last_fix = (rec.get("lat"), rec.get("lon"))
