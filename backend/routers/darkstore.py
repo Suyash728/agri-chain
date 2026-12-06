@@ -285,7 +285,7 @@ def get_darkstore_inbound():
                 "quantity": "500 kg",
                 "weightKg": 500,
                 "itemsCount": "1 Batch",
-                "expectedDate": "Today, 05:00 PM",
+                "expectedDate": format_local_timestamp(r["occurred_at"], "%b %d, %I:%M %p") or "—",
                 "dateTag": format_local_timestamp(r["occurred_at"], "%Y-%m-%d"),
                 "status": inbound_status,
                 "badgeClass": badge_class,

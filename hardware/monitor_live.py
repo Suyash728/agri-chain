@@ -121,7 +121,8 @@ def tamper_status_for(rec, prev_shocks: Optional[int] = None):
     delta = rec.get("shock_delta")
     if delta is None and prev_shocks is not None:   # legacy records carry only the cumulative counter
         delta = max(0, rec.get("shocks", 0) - prev_shocks)
-    if delta and delta > 0:
+    # Require >= 3 coalesced shock events in a packet to flag severe impact (ignore single micro-vibrations / road hum)
+    if delta and delta >= 3:
         return "SHOCK_DETECTED"
     return "SEALED"
 
