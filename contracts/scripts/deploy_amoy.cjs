@@ -14,6 +14,27 @@ async function main() {
       "Set PRIVATE_KEY to a dedicated, faucet-funded wallet.");
   }
 
+  let nextNonce = isLocal ? null : await ethers.provider.getTransactionCount(deployer.address, "pending");
+  let baseFeeGwei = 30n;
+  if (!isLocal) {
+    try {
+      const latest = await ethers.provider.getBlock("latest");
+      if (latest && latest.baseFeePerGas) {
+        baseFeeGwei = (latest.baseFeePerGas + 999_999_999n) / 1_000_000_000n;
+      }
+    } catch (_) {}
+  }
+
+  async function txOpts() {
+    if (isLocal) return {};
+    const prioGwei = BigInt(process.env.AMOY_PRIORITY_FEE_GWEI || "26");
+    const maxPriorityFeePerGas = ethers.parseUnits(prioGwei.toString(), "gwei");
+    const maxFeePerGas = ethers.parseUnits((baseFeeGwei + prioGwei + 12n).toString(), "gwei");
+    const opts = { maxPriorityFeePerGas, maxFeePerGas, nonce: nextNonce };
+    nextNonce += 1;
+    return opts;
+  }
+
   console.log("===============================================================");
   console.log(` DEPLOYING AGRICHAIN V2 MODULAR CONTRACTS TO: ${network.name.toUpperCase()}`);
   console.log(` Deployer / Admin Account: ${deployer.address}`);
@@ -22,7 +43,7 @@ async function main() {
   // 1. Deploy INRWalletLedger
   console.log("1. Deploying INRWalletLedger...");
   const INRWalletLedger = await ethers.getContractFactory("INRWalletLedger");
-  const walletLedger = await INRWalletLedger.deploy();
+  const walletLedger = await INRWalletLedger.deploy(await txOpts());
   await walletLedger.waitForDeployment();
   const walletLedgerAddr = await walletLedger.getAddress();
   console.log(`   INRWalletLedger deployed at: ${walletLedgerAddr}`);
@@ -30,7 +51,7 @@ async function main() {
   // 2. Deploy ProductRegistry
   console.log("2. Deploying ProductRegistry...");
   const ProductRegistry = await ethers.getContractFactory("ProductRegistry");
-  const productRegistry = await ProductRegistry.deploy();
+  const productRegistry = await ProductRegistry.deploy(await txOpts());
   await productRegistry.waitForDeployment();
   const registryAddr = await productRegistry.getAddress();
   console.log(`   ProductRegistry deployed at: ${registryAddr}`);
@@ -38,7 +59,7 @@ async function main() {
   // 3. Deploy CustodyTransfer linked to INRWalletLedger
   console.log("3. Deploying CustodyTransfer...");
   const CustodyTransfer = await ethers.getContractFactory("CustodyTransfer");
-  const custodyTransfer = await CustodyTransfer.deploy(walletLedgerAddr);
+  const custodyTransfer = await CustodyTransfer.deploy(walletLedgerAddr, await txOpts());
   await custodyTransfer.waitForDeployment();
   const custodyAddr = await custodyTransfer.getAddress();
   console.log(`   CustodyTransfer deployed at: ${custodyAddr}`);
@@ -46,7 +67,7 @@ async function main() {
   // 4. Deploy ColdChainMonitor
   console.log("4. Deploying ColdChainMonitor...");
   const ColdChainMonitor = await ethers.getContractFactory("ColdChainMonitor");
-  const coldChainMonitor = await ColdChainMonitor.deploy();
+  const coldChainMonitor = await ColdChainMonitor.deploy(await txOpts());
   await coldChainMonitor.waitForDeployment();
   const monitorAddr = await coldChainMonitor.getAddress();
   console.log(`   ColdChainMonitor deployed at: ${monitorAddr}`);
@@ -54,7 +75,7 @@ async function main() {
   // 5. Deploy PolicyConfig
   console.log("5. Deploying PolicyConfig...");
   const PolicyConfig = await ethers.getContractFactory("PolicyConfig");
-  const policyConfig = await PolicyConfig.deploy();
+  const policyConfig = await PolicyConfig.deploy(await txOpts());
   await policyConfig.waitForDeployment();
   const policyAddr = await policyConfig.getAddress();
   console.log(`   PolicyConfig deployed at: ${policyAddr}`);
@@ -62,7 +83,7 @@ async function main() {
   // 6. Grant SETTLER_ROLE on INRWalletLedger to CustodyTransfer
   console.log("\n6. Linking INRWalletLedger <-> CustodyTransfer & assigning RBAC roles...");
   const SETTLER_ROLE = await walletLedger.SETTLER_ROLE();
-  await (await walletLedger.grantRole(SETTLER_ROLE, custodyAddr)).wait();
+  await (await walletLedger.grantRole(SETTLER_ROLE, custodyAddr, await txOpts())).wait();
 
   const FARMER_ROLE = await productRegistry.FARMER_ROLE();
   const LOGISTICS_ROLE = await custodyTransfer.LOGISTICS_ROLE();
@@ -71,40 +92,44 @@ async function main() {
   const ORACLE_ROLE = await coldChainMonitor.ORACLE_ROLE();
 
   // Admin / relayer retains all operational roles for fallback execution
-  await (await productRegistry.grantRole(FARMER_ROLE, deployer.address)).wait();
-  await (await custodyTransfer.grantRole(FARMER_ROLE, deployer.address)).wait();
-  await (await custodyTransfer.grantRole(LOGISTICS_ROLE, deployer.address)).wait();
-  await (await custodyTransfer.grantRole(RETAILER_ROLE, deployer.address)).wait();
-  await (await custodyTransfer.grantRole(CONSUMER_ROLE, deployer.address)).wait();
-  await (await coldChainMonitor.grantRole(ORACLE_ROLE, deployer.address)).wait();
+  await (await productRegistry.grantRole(FARMER_ROLE, deployer.address, await txOpts())).wait();
+  await (await custodyTransfer.grantRole(FARMER_ROLE, deployer.address, await txOpts())).wait();
+  await (await custodyTransfer.grantRole(LOGISTICS_ROLE, deployer.address, await txOpts())).wait();
+  await (await custodyTransfer.grantRole(RETAILER_ROLE, deployer.address, await txOpts())).wait();
+  await (await custodyTransfer.grantRole(CONSUMER_ROLE, deployer.address, await txOpts())).wait();
+  await (await coldChainMonitor.grantRole(ORACLE_ROLE, deployer.address, await txOpts())).wait();
 
-  // 5 single-entity canonical role accounts (Hardhat #0..#4 locally; configurable on public networks)
+  // 5 single-entity canonical role accounts (Hardhat #0..#4 locally; distinct role ledger accounts on public nets)
+  const derivePublicRoleAddr = (roleName) =>
+    ethers.getAddress("0x" + ethers.keccak256(ethers.toUtf8Bytes(`agrichain-${network.name}-${roleName}-${deployer.address.toLowerCase()}`)).slice(26));
+
   const adminAddr = deployer.address;
-  const farmerAddr = process.env.FARMER_ADDRESS || (isLocal && signers[1] ? signers[1].address : deployer.address);
-  const logisticsAddr = process.env.LOGISTICS_ADDRESS || (isLocal && signers[2] ? signers[2].address : deployer.address);
-  const darkStoreAddr = process.env.RETAILER_ADDRESS || (isLocal && signers[3] ? signers[3].address : deployer.address);
-  const consumerAddr = process.env.CONSUMER_ADDRESS || (isLocal && signers[4] ? signers[4].address : deployer.address);
+  const farmerAddr = process.env.FARMER_ADDRESS || (isLocal && signers[1] ? signers[1].address : derivePublicRoleAddr("farmer"));
+  const logisticsAddr = process.env.LOGISTICS_ADDRESS || (isLocal && signers[2] ? signers[2].address : derivePublicRoleAddr("logistics"));
+  const darkStoreAddr = process.env.RETAILER_ADDRESS || (isLocal && signers[3] ? signers[3].address : derivePublicRoleAddr("darkstore"));
+  const consumerAddr = process.env.CONSUMER_ADDRESS || (isLocal && signers[4] ? signers[4].address : derivePublicRoleAddr("consumer"));
 
-  await (await productRegistry.grantRole(FARMER_ROLE, farmerAddr)).wait();
-  await (await custodyTransfer.grantRole(FARMER_ROLE, farmerAddr)).wait();
-  await (await custodyTransfer.grantRole(LOGISTICS_ROLE, logisticsAddr)).wait();
-  await (await custodyTransfer.grantRole(RETAILER_ROLE, darkStoreAddr)).wait();
-  await (await custodyTransfer.grantRole(CONSUMER_ROLE, consumerAddr)).wait();
+  await (await productRegistry.grantRole(FARMER_ROLE, farmerAddr, await txOpts())).wait();
+  await (await custodyTransfer.grantRole(FARMER_ROLE, farmerAddr, await txOpts())).wait();
+  await (await custodyTransfer.grantRole(LOGISTICS_ROLE, logisticsAddr, await txOpts())).wait();
+  await (await custodyTransfer.grantRole(RETAILER_ROLE, darkStoreAddr, await txOpts())).wait();
+  await (await custodyTransfer.grantRole(CONSUMER_ROLE, consumerAddr, await txOpts())).wait();
 
   await (await walletLedger.setAllRoleAccounts(
     adminAddr,
     farmerAddr,
     logisticsAddr,
     darkStoreAddr,
-    consumerAddr
+    consumerAddr,
+    await txOpts()
   )).wait();
 
   // Initial INR wallet balances in paise (Farmer: 0, operating buyers: ₹1,00,000 = 10,000,000 paise)
   const INITIAL_BUYER_PAISE = 10_000_000;
-  await (await walletLedger.setWalletBalance(farmerAddr, 0)).wait();
-  await (await walletLedger.setWalletBalance(logisticsAddr, INITIAL_BUYER_PAISE)).wait();
-  await (await walletLedger.setWalletBalance(darkStoreAddr, INITIAL_BUYER_PAISE)).wait();
-  await (await walletLedger.setWalletBalance(consumerAddr, INITIAL_BUYER_PAISE)).wait();
+  await (await walletLedger.setWalletBalance(farmerAddr, 0, await txOpts())).wait();
+  await (await walletLedger.setWalletBalance(logisticsAddr, INITIAL_BUYER_PAISE, await txOpts())).wait();
+  await (await walletLedger.setWalletBalance(darkStoreAddr, INITIAL_BUYER_PAISE, await txOpts())).wait();
+  await (await walletLedger.setWalletBalance(consumerAddr, INITIAL_BUYER_PAISE, await txOpts())).wait();
 
   console.log(`   Admin              : ${adminAddr}`);
   console.log(`   Farmer             : ${farmerAddr} (INR Wallet: ₹0.00)`);
@@ -125,7 +150,7 @@ async function main() {
     ["strawberry", 0, 40, 90, 95],
   ];
   for (const [crop, minT, maxT, minH, maxH] of defaultPolicies) {
-    await (await policyConfig.setPolicy(crop, minT, maxT, minH, maxH)).wait();
+    await (await policyConfig.setPolicy(crop, minT, maxT, minH, maxH, await txOpts())).wait();
   }
   console.log("   Initial crop policies seeded.");
 
@@ -154,13 +179,15 @@ async function main() {
   fs.writeFileSync(outPath, JSON.stringify(deploymentData, null, 2));
   console.log(`\n[OK] Deployment manifest written to: ${outPath}`);
 
-  const backendOutPath = path.join(__dirname, "..", "..", "backend", "modular-deployments.json");
-  fs.writeFileSync(backendOutPath, JSON.stringify(deploymentData, null, 2));
-  console.log(`[OK] Backend deployment manifest written to: ${backendOutPath}`);
+  if (isLocal || process.env.WRITE_LOCAL_MANIFESTS === "true") {
+    const backendOutPath = path.join(__dirname, "..", "..", "backend", "modular-deployments.json");
+    fs.writeFileSync(backendOutPath, JSON.stringify(deploymentData, null, 2));
+    console.log(`[OK] Backend deployment manifest written to: ${backendOutPath}`);
 
-  const frontendOutPath = path.join(__dirname, "..", "..", "frontend", "src", "utils", "modular-deployments.json");
-  fs.writeFileSync(frontendOutPath, JSON.stringify(deploymentData, null, 2));
-  console.log(`[OK] Frontend deployment manifest written to: ${frontendOutPath}`);
+    const frontendOutPath = path.join(__dirname, "..", "..", "frontend", "src", "utils", "modular-deployments.json");
+    fs.writeFileSync(frontendOutPath, JSON.stringify(deploymentData, null, 2));
+    console.log(`[OK] Frontend deployment manifest written to: ${frontendOutPath}`);
+  }
 
   console.log("\n===============================================================");
   console.log(" AGRICHAIN V2 MODULAR CONTRACTS DEPLOYMENT COMPLETE!");

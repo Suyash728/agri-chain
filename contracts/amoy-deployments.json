@@ -1,12 +1,20 @@
 {
-  "network": "localhost",
-  "chainId": 31337,
-  "deployedAt": "2026-11-29T07:55:35.818Z",
-  "deployer": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+  "network": "amoy",
+  "chainId": 80002,
+  "deployedAt": "2026-12-22T17:31:37.303Z",
+  "deployer": "0xCd0731f06c349a07B60269aFdD372DbAf80C320F",
+  "roles": {
+    "admin": "0xCd0731f06c349a07B60269aFdD372DbAf80C320F",
+    "farmer": "0x6C52d66A974094476460fB137346840c6ec0D969",
+    "logistics": "0x75Af79E2FE0B17d41140Eb6c8411145Fd4aA9EEd",
+    "darkstore": "0x039B706A03B1423dAd1aE3Bdc5bed5Da265335FA",
+    "consumer": "0x6a546af63c8F73586b7C6723b7ddA3567a1D9393"
+  },
   "contracts": {
-    "ProductRegistry": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-    "CustodyTransfer": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
-    "ColdChainMonitor": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
-    "PolicyConfig": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9"
+    "INRWalletLedger": "0x52E130f40Fd79C3D893Fb2aeE8E2074A9b40fd9d",
+    "ProductRegistry": "0x9C0d568c4C9A19c04ac242b6603852F60f096f7D",
+    "CustodyTransfer": "0xbc4346d986E10CA110D7341184E2Ca6cA90192B1",
+    "ColdChainMonitor": "0x53f08Ee757C7A3FB164c42Cd6720225DE82F8fCE",
+    "PolicyConfig": "0xB84B48440006Ac47c0a25D7D103d11cd61C082Db"
   }
 }

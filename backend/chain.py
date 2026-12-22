@@ -26,7 +26,8 @@ RPC_URL = (
     if "rpc-amoy.polygon.technology" in raw_rpc_url
     else raw_rpc_url
 )
-PRIVATE_KEY = os.getenv("PRIVATE_KEY", "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80")
+_raw_pk = (os.getenv("PRIVATE_KEY") or "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80").strip()
+PRIVATE_KEY = _raw_pk if _raw_pk.startswith("0x") else f"0x{_raw_pk}"
 TX_RECEIPT_TIMEOUT = int(os.getenv("TX_RECEIPT_TIMEOUT", "120"))
 MIN_PRIORITY_FEE_WEI = Web3.to_wei(float(os.getenv("MIN_PRIORITY_FEE_GWEI", "0")), "gwei")
 
@@ -94,13 +95,30 @@ contract = None
 _CONTRACTS_BY_ADDR: Dict[str, tuple[str, Any]] = {}
 
 
+def _derive_public_role_address(role_name: str, network_name: str = "amoy") -> str:
+    if role_name == "admin":
+        return owner_address
+    digest = Web3.keccak(text=f"agrichain-{network_name}-{role_name}-{owner_address.lower()}")
+    return Web3.to_checksum_address(digest[-20:].hex())
+
+
 def reload_contracts(deployments_path: Optional[pathlib.Path] = None) -> Dict[str, Any]:
     global modular_deployments, deployed_contracts
     global wallet_ledger_addr, product_registry_addr, custody_transfer_addr, cold_chain_monitor_addr, policy_config_addr
     global wallet_ledger_contract, product_registry_contract, custody_transfer_contract, cold_chain_monitor_contract, policy_config_contract, contract
     global _CONTRACTS_BY_ADDR
 
-    path_to_read = deployments_path or (MODULAR_DEPLOYMENTS_PATH if MODULAR_DEPLOYMENTS_PATH.exists() else AMOY_DEPLOYMENTS_PATH)
+    is_prod_env = os.getenv("APP_ENV", "").strip().lower() == "production"
+    is_local_rpc = "127.0.0.1" in RPC_URL or "localhost" in RPC_URL
+    if deployments_path is not None:
+        path_to_read = deployments_path
+    elif (is_prod_env or not is_local_rpc) and AMOY_DEPLOYMENTS_PATH.exists():
+        path_to_read = AMOY_DEPLOYMENTS_PATH
+    elif MODULAR_DEPLOYMENTS_PATH.exists():
+        path_to_read = MODULAR_DEPLOYMENTS_PATH
+    else:
+        path_to_read = AMOY_DEPLOYMENTS_PATH
+
     modular_deployments = {}
     if path_to_read.exists():
         try:
@@ -108,6 +126,18 @@ def reload_contracts(deployments_path: Optional[pathlib.Path] = None) -> Dict[st
                 modular_deployments = json.load(f)
         except Exception as e:
             logger.warning("Error reading %s: %s", path_to_read, e)
+
+    # In production, never fall back to a stale localhost 31337 manifest if amoy-deployments exists
+    manifest_is_local = modular_deployments.get("chainId", 31337) == 31337
+    if deployments_path is None and (is_prod_env or not is_local_rpc) and manifest_is_local and AMOY_DEPLOYMENTS_PATH.exists():
+        try:
+            with open(AMOY_DEPLOYMENTS_PATH, "r", encoding="utf-8") as f:
+                candidate = json.load(f)
+            if candidate.get("chainId", 31337) != 31337:
+                modular_deployments = candidate
+                manifest_is_local = False
+        except Exception:
+            pass
 
     deployed_contracts = modular_deployments.get("contracts", {})
     wallet_ledger_addr = os.getenv("INR_WALLET_LEDGER_ADDRESS") or deployed_contracts.get("INRWalletLedger")
@@ -117,8 +147,6 @@ def reload_contracts(deployments_path: Optional[pathlib.Path] = None) -> Dict[st
     policy_config_addr = os.getenv("POLICY_CONFIG_ADDRESS") or deployed_contracts.get("PolicyConfig")
 
     # Update role addresses if manifest specifies them (unless overridden on public networks)
-    is_prod_env = os.getenv("APP_ENV", "").strip().lower() == "production"
-    manifest_is_local = modular_deployments.get("chainId", 31337) == 31337
     roles_from_manifest = modular_deployments.get("roles") or {}
     if not (is_prod_env and manifest_is_local):
         for rk in ("admin", "farmer", "logistics", "darkstore", "consumer"):
@@ -132,11 +160,12 @@ def reload_contracts(deployments_path: Optional[pathlib.Path] = None) -> Dict[st
         "darkstore": os.getenv("DARKSTORE_ADDRESS") or os.getenv("RETAILER_ADDRESS"),
         "consumer": os.getenv("CONSUMER_ADDRESS"),
     }
+    net_name = str(modular_deployments.get("network") or "amoy")
     for rk, addr_override in env_role_map.items():
         if addr_override and addr_override.strip():
             PARTICIPANT_ADDRESSES[rk] = Web3.to_checksum_address(addr_override.strip())
         elif is_prod_env and manifest_is_local:
-            PARTICIPANT_ADDRESSES[rk] = owner_address
+            PARTICIPANT_ADDRESSES[rk] = _derive_public_role_address(rk, net_name)
 
     wallet_ledger_contract = None
     product_registry_contract = None
