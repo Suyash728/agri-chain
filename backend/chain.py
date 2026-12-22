@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from dotenv import load_dotenv
 from web3 import Web3
+from web3.middleware import ExtraDataToPOAMiddleware
 
 from common import PARTICIPANT_ADDRESSES, address_to_role, normalize_role
 
@@ -43,6 +44,7 @@ HARDHAT_ROLE_KEYS = {
 HARDHAT_DEFAULT_ADDRESS = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 
 w3 = Web3(Web3.HTTPProvider(RPC_URL, request_kwargs={"timeout": 15}))
+w3.middleware_onion.inject(ExtraDataToPOAMiddleware, layer=0)
 default_account = w3.eth.account.from_key(PRIVATE_KEY)
 owner_address = default_account.address
 
@@ -737,24 +739,38 @@ def get_recent_blocks(limit: int = 20) -> Dict[str, Any]:
     with ThreadPoolExecutor(max_workers=8) as pool:
         raw_blocks = list(pool.map(fetch_block, block_nums))
 
-        # Gather tx hashes for concurrent receipt fetch
+        # Only fetch full receipts for AgriChain contracts/participants to keep public RPC latency sub-second
+        watched_addrs = {
+            a.lower()
+            for a in (*contract_map.values(), *PARTICIPANT_ADDRESSES.values(), owner_address)
+            if a
+        }
         all_txs = []
         for blk in raw_blocks:
             for tx in blk.transactions:
-                all_txs.append(tx["hash"])
+                to_a = (tx.get("to") or "").lower()
+                from_a = (tx.get("from") or "").lower()
+                if to_a in watched_addrs or from_a in watched_addrs:
+                    all_txs.append(tx["hash"])
         receipts_map = {}
         if all_txs:
-            receipts = list(pool.map(w3.eth.get_transaction_receipt, all_txs))
-            for h, r in zip(all_txs, receipts):
+            receipts = list(pool.map(w3.eth.get_transaction_receipt, all_txs[:50]))
+            for h, r in zip(all_txs[:50], receipts):
                 receipts_map[h] = r
 
     blocks_out = []
     for blk in raw_blocks:
         b_hash = blk["hash"].hex() if isinstance(blk["hash"], (bytes, bytearray)) else str(blk["hash"])
         p_hash = blk["parentHash"].hex() if isinstance(blk["parentHash"], (bytes, bytearray)) else str(blk["parentHash"])
+        matching_txs = [
+            tx for tx in blk.transactions
+            if (tx.get("to") or "").lower() in watched_addrs
+            or (tx.get("from") or "").lower() in watched_addrs
+            or _is_local_hardhat()
+        ]
         txs_out = [
             _decode_tx_item(tx, receipts_map.get(tx["hash"]), contract_map)
-            for tx in blk.transactions
+            for tx in matching_txs
         ]
         blocks_out.append({
             "number": int(blk["number"]),
@@ -764,7 +780,7 @@ def get_recent_blocks(limit: int = 20) -> Dict[str, Any]:
             "timestampIso": datetime.fromtimestamp(int(blk["timestamp"]), tz=timezone.utc).isoformat(),
             "gasUsed": int(blk["gasUsed"]),
             "gasLimit": int(blk["gasLimit"]),
-            "txCount": len(txs_out),
+            "txCount": len(blk.transactions),
             "transactions": txs_out,
         })
 
