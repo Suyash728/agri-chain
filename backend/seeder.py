@@ -18,9 +18,12 @@ import projection
 from db import get_connection, reset_system_data
 
 logger = logging.getLogger("agrichain.seeder")
+_SEED_COUNTER = 0
 
 
 def seed_optimal_demo_dataset(reset_first: bool = True, reset_chain: bool = False) -> Dict[str, Any]:
+    global _SEED_COUNTER
+    _SEED_COUNTER += 1
     if reset_chain:
         chain.reset_evm_and_redeploy()
     if reset_first:
@@ -33,7 +36,7 @@ def seed_optimal_demo_dataset(reset_first: bool = True, reset_chain: bool = Fals
             conn.close()
 
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    suffix = str(int(time.time()))[-4:]
+    suffix = f"{int(time.time()) % 10000:04d}{_SEED_COUNTER}"
     seeded_batches = []
 
     # 1. Completed Golden Lifecycle: Alphonso Mango -> SOLD to Consumer

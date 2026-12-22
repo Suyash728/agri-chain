@@ -27,20 +27,13 @@ import { AddStockModal } from './Farmer/Modals/AddStockModal';
 import { ViewJourneyModal } from './Farmer/Modals/ViewJourneyModal';
 import { NotificationsModal } from './Farmer/Modals/NotificationsModal';
 
-// Logistics Partner Components & Views
+// Logistics Manager Portal Components & Views (Clean-Slate Stage 2)
 import { LogisticSidebar } from './Logistic_Partner/components/LogisticSidebar';
 import { LogisticBottomNav } from './Logistic_Partner/components/LogisticBottomNav';
-import { LogisticDashboardView } from './Logistic_Partner/Views/LogisticDashboardView';
-import { AvailableProduceView } from './Logistic_Partner/Views/AvailableProduceView';
-import { ProcurementOrdersView } from './Logistic_Partner/Views/ProcurementOrdersView';
-import { TransportationView } from './Logistic_Partner/Views/TransportationView';
-import { StorageView } from './Logistic_Partner/Views/StorageView';
-import { ShipmentTrackingView } from './Logistic_Partner/Views/ShipmentTrackingView';
-import { TraceabilityView as LogisticTraceabilityView } from './Logistic_Partner/Views/TraceabilityView';
-import { InventoryView as LogisticInventoryView } from './Logistic_Partner/Views/InventoryView';
-import { TransactionsView } from './Logistic_Partner/Views/TransactionsView';
+import { LogisticOverviewView } from './Logistic_Partner/Views/LogisticOverviewView';
+import { TransitCustodyView } from './Logistic_Partner/Views/TransitCustodyView';
+import { TransactionsView as LogisticTransactionsView } from './Logistic_Partner/Views/TransactionsView';
 import { LogisticProfileView } from './Logistic_Partner/Views/LogisticProfileView';
-import { LogisticAITrustView } from './Logistic_Partner/Views/LogisticAITrustView';
 
 // Dark Store Portal
 import { DarkStoreApp } from './Dark_Store/DarkStoreApp';
@@ -68,7 +61,7 @@ export default function App() {
         tab: 'dashboard', 
         batch: null,
         farmerTab: 'dashboard',
-        logisticTab: 'dashboard',
+        logisticTab: 'overview',
         darkStoreTab: 'dashboard',
         consumerTab: 'home',
         adminTab: 'all'
@@ -95,24 +88,44 @@ export default function App() {
         return tab;
       };
 
+      const normalizeLogisticsTab = (tab) => {
+        if (['dashboard', 'shipment-tracking', 'transportation', 'ai-trust'].includes(tab)) {
+          return 'overview';
+        }
+        if (
+          ['available-produce', 'procurement-orders', 'inventory', 'storage', 'traceability'].includes(
+            tab
+          )
+        ) {
+          return 'custody';
+        }
+        return ['overview', 'custody', 'transactions', 'profile'].includes(tab) ? tab : 'overview';
+      };
+
       const getSavedTab = (r, defaultTab) => {
         if (r === 'consumer' && isConsumerTraceRoute) {
           return 'journey';
         }
         if (urlRole && urlRole.toLowerCase() === r && urlTab) {
-          return r === 'farmer' ? normalizeFarmerTab(urlTab) : urlTab;
+          if (r === 'farmer') return normalizeFarmerTab(urlTab);
+          if (r === 'logistics') return normalizeLogisticsTab(urlTab);
+          return urlTab;
         }
         const s = storageGet(`agrichain_${r}_tab`);
-        if (s) return r === 'farmer' ? normalizeFarmerTab(s) : s;
+        if (s) {
+          if (r === 'farmer') return normalizeFarmerTab(s);
+          if (r === 'logistics') return normalizeLogisticsTab(s);
+          return s;
+        }
         if (r === 'logistics') {
           const alt = storageGet('agrichain_logistic_tab');
-          if (alt) return alt;
+          if (alt) return normalizeLogisticsTab(alt);
         }
         return defaultTab;
       };
 
       const farmerTab = getSavedTab('farmer', 'dashboard');
-      const logisticTab = getSavedTab('logistics', 'dashboard');
+      const logisticTab = getSavedTab('logistics', 'overview');
       const darkStoreTab = getSavedTab('darkstore', 'dashboard');
       const consumerTab = getSavedTab('consumer', urlBatch ? 'journey' : 'home');
       const adminTab = getSavedTab('admin', 'all');
@@ -139,7 +152,7 @@ export default function App() {
         tab: 'dashboard', 
         batch: null,
         farmerTab: 'dashboard',
-        logisticTab: 'dashboard',
+        logisticTab: 'overview',
         darkStoreTab: 'dashboard',
         consumerTab: 'home',
         adminTab: 'all'
@@ -260,8 +273,9 @@ export default function App() {
     };
   }, [fetchFarmerData]);
 
-  // Tab state for Logistics Partner portal
+  // Tab state for Logistics Manager portal
   const [logisticTab, setLogisticTab] = useState(initialUrlState.logisticTab);
+  const [logisticBatchId, setLogisticBatchId] = useState(null);
 
   // Tab state for Dark Store portal
   const [darkStoreTab, setDarkStoreTab] = useState(initialUrlState.darkStoreTab);
@@ -620,43 +634,31 @@ export default function App() {
           />
 
           <main className="min-w-0 flex-1 md:ml-64 w-full md:w-[calc(100%-16rem)] px-4 sm:px-6 lg:px-8 pb-24 md:pb-8 pt-4 sm:pt-6">
-            {logisticTab === 'dashboard' && (
-              <LogisticDashboardView 
-                onSelectTab={handleSelectLogisticTab} 
-                onOpenNotifications={() => setIsNotificationsOpen(true)} 
+            {logisticTab === 'overview' && (
+              <LogisticOverviewView
+                onSelectBatchForCustody={(bId) => {
+                  setLogisticBatchId(bId);
+                  handleSelectLogisticTab('custody');
+                }}
+                onNavigate={handleSelectLogisticTab}
+                onOpenNotifications={() => setIsNotificationsOpen(true)}
               />
             )}
-            {logisticTab === 'available-produce' && (
-              <AvailableProduceView onProcure={() => handleSelectLogisticTab('procurement-orders')} />
-            )}
-            {logisticTab === 'procurement-orders' && (
-              <ProcurementOrdersView onNavigate={(tab) => handleSelectLogisticTab(tab)} />
-            )}
-            {logisticTab === 'transportation' && (
-              <TransportationView />
-            )}
-            {logisticTab === 'storage' && (
-              <StorageView />
-            )}
-            {logisticTab === 'shipment-tracking' && (
-              <ShipmentTrackingView />
-            )}
-            {logisticTab === 'ai-trust' && (
-              <LogisticAITrustView onBack={() => handleSelectLogisticTab('dashboard')} />
-            )}
-            {logisticTab === 'traceability' && (
-              <LogisticTraceabilityView />
-            )}
-            {logisticTab === 'inventory' && (
-              <LogisticInventoryView />
+            {logisticTab === 'custody' && (
+              <TransitCustodyView
+                initialBatchId={logisticBatchId}
+                onOpenNotifications={() => setIsNotificationsOpen(true)}
+              />
             )}
             {logisticTab === 'transactions' && (
-              <TransactionsView />
+              <LogisticTransactionsView
+                onOpenNotifications={() => setIsNotificationsOpen(true)}
+              />
             )}
             {logisticTab === 'profile' && (
-              <LogisticProfileView 
-                onLogout={handleLogout} 
-                onBack={() => handleSelectLogisticTab('dashboard')} 
+              <LogisticProfileView
+                onLogout={handleLogout}
+                onBack={() => handleSelectLogisticTab('overview')}
               />
             )}
           </main>

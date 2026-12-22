@@ -6,6 +6,15 @@ Dated record of what changed and **why**, newest first. It is not a specificatio
 
 ---
 
+## 2026-12-22 — Stage 2: Logistics Manager Portal Clean-Slate Rebuild (branch `overhaul/capstone-v2`)
+- **Removed simulator & legacy bloat:** Deleted 12 legacy Logistics components/views (`LogisticAITrustView.jsx`, `AvailableProduceView.jsx`, `ProcurementOrdersView.jsx`, `TransportationView.jsx`, `StorageView.jsx`, `ShipmentTrackingView.jsx`, `TraceabilityView.jsx`, `InventoryView.jsx`, `LogisticDashboardView.jsx`, `LogisticKPICards.jsx`, and modals) and removed `"Vikram Malhotra"` / `"Safexpress Logistics"` references across `Logistic_Partner/`, `WalletConnect.jsx`, and `LoginModal.jsx`.
+- **Minimal 4-tab portal (`overview`, `custody`, `transactions`, `profile`):**
+  - Built `LogisticOverviewView.jsx` (INR Wallet Balance, Pending Pickups from Farmer with one-click `Receive into Transit`, Active Transit table).
+  - Built `TransitCustodyView.jsx` reusing vertical `BatchDropdownSelector.jsx` for Farmer receipt (`REGISTERED -> IN_TRANSIT`), on-chain `reportSpoilage` remarks (`Minor -5%`, `Moderate -15%`, `Severe -30%`, or custom `%` degrading active price live), optional physical ESP32 hardware device link/unlink (`/devices`), and `Dark Store Manager` custody handoff (`IN_TRANSIT -> IN_STORAGE` settled via `RETAILER_ROLE`).
+  - Built `TransactionsView.jsx` displaying Logistics-scoped INR debits/credits, `txHash`, block/gas metadata, Farmer purchase price vs Dark Store settlement margin, and spoilage impact—without leaking unrelated downstream consumer retail margins.
+- **Seeder reliability fix:** Added monotonic `_SEED_COUNTER` in `backend/seeder.py` to avoid duplicate on-chain `batch_id` collisions on rapid consecutive calls.
+- **Verification:** `npx hardhat test` (27 passing, 694ms), `pytest backend/tests/test_stage0_foundation.py` (2/2 passing, 5.65s), `npm run build` (2.33s), and Stage 2 Playwright audit (`1.31ms`–`6.60ms` API latency, zero console/HTTP errors).
+
 ## 2026-12-22 — Stage 1: Farmer Portal Overhaul (branch `overhaul/capstone-v2`)
 - **Removed legacy Quality / AI Trust & duplicated Shipments/Earnings:** Deleted `FarmerQualityView.jsx`, `AITrustView.jsx`, `ShipmentsView.jsx`, and `EarningsView.jsx`, removed `'ai-trust'` routes, and standardized sidebar/bottom-nav tabs around `Dashboard`, `My Crops`, `Inventory`, `Orders`, `Traceability`, `Transactions`, `Profile`.
 - **Single-entity identity & live INR Wallet:** Replaced all fictional `"Rahul Patil"` / `"Patil Organic Farm"` strings in Farmer components, `WalletConnect.jsx`, and `LoginModal.jsx` with canonical `"Farmer"`, and replaced the Dashboard quality card with a live **Transaction History & INR Wallet (`₹`)** summary widget wired to `/farmer/wallet` and `/farmer/transactions`.

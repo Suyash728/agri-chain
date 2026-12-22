@@ -1,248 +1,113 @@
-import React, { useState } from 'react';
-import { User, ShieldCheck, ChevronRight, LogOut, ArrowLeft, Settings, Bell, FileText, HelpCircle, X, Check, Truck, Phone, Key, Radio } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { ArrowLeft, Truck, ShieldCheck, Wallet, LogOut, CheckCircle2, IndianRupee } from 'lucide-react';
+import { API_BASE_URL } from '../../utils/api';
+import { formatInr } from '../../Farmer/utils/format';
 
-export const LogisticProfileView = ({ onLogout, onBack }) => {
-  const [activeModal, setActiveModal] = useState(null); // 'settings', 'alerts', 'certs', 'help'
+export const LogisticProfileView = ({ onBack, onLogout }) => {
+  const [profile, setProfile] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch(`${API_BASE_URL}/logistics/profile`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) setProfile(data);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  const displayName = profile?.displayName || profile?.name || 'Logistics Manager';
 
   return (
-    <div className="space-y-6 animate-fade-in pb-12">
-      {/* Header Bar */}
-      <div className="bg-white p-5 rounded-2xl border border-[#E6E1D5] shadow-xs flex items-center gap-3">
-        {onBack && (
-          <button 
-            onClick={onBack}
-            className="w-9 h-9 rounded-full bg-[#FAF7F0] border border-[#E6E1D5] flex items-center justify-center text-[#2D2620] hover:bg-[#E6E1D5] transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-        )}
-        <div>
-          <h1 className="text-xl sm:text-2xl font-extrabold text-[#2D2620]">Logistics Manager Profile 👤</h1>
-          <p className="text-xs sm:text-sm text-[#666057]">Account credentials, cold-chain certifications & operational settings</p>
-        </div>
-      </div>
-
-      <div className="bg-white rounded-2xl p-6 border border-[#E6E1D5] shadow-xs space-y-6">
-        {/* Profile Card Header */}
-        <div className="flex items-center gap-4 border-b border-[#E6E1D5] pb-5">
-          <div className="w-16 h-16 rounded-full bg-[#354424] text-white flex items-center justify-center font-black text-xl shadow-md border-2 border-white flex-shrink-0">
-            VM
-          </div>
+    <div className="flex flex-col gap-4 animate-fade-in">
+      <div className="flex items-center justify-between bg-white p-4 rounded-2xl border border-[#E6E1D5] shadow-xs">
+        <div className="flex items-center gap-3">
+          {onBack && (
+            <button
+              onClick={onBack}
+              className="w-9 h-9 rounded-full bg-[#FAF7F0] flex items-center justify-center text-[#3B3028] hover:bg-[#E6E1D5] transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+          )}
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-extrabold text-[#2D2620]">Vikram Malhotra</h2>
-              <span className="text-sm">🚛</span>
-            </div>
-            <p className="text-xs font-bold text-[#556B2F]">Chief Logistics Operations Manager • SafeXpress</p>
-            <p className="text-xs text-[#666057] mt-0.5">vikram.malhotra@safexpress.com | +91 98765 43210</p>
+            <h1 className="text-lg sm:text-xl font-extrabold text-[#2D2620]">
+              Logistics Manager Profile & Wallet
+            </h1>
+            <p className="text-xs text-[#666057]">Single-entity on-chain cold-chain transport operator</p>
           </div>
         </div>
-
-        {/* Interactive Settings Navigation Rows */}
-        <div className="space-y-2 text-xs font-bold text-[#2D2620]">
-          <div 
-            onClick={() => setActiveModal('settings')}
-            className="p-3.5 rounded-xl border border-[#E6E1D5] flex items-center justify-between hover:bg-[#FAF7F0] cursor-pointer transition-colors"
-          >
-            <div className="flex items-center gap-2.5">
-              <span className="text-base">⚙️</span>
-              <span>Account Settings & Security Credentials</span>
-            </div>
-            <ChevronRight className="w-4 h-4 text-[#8C8275]" />
-          </div>
-
-          <div 
-            onClick={() => setActiveModal('alerts')}
-            className="p-3.5 rounded-xl border border-[#E6E1D5] flex items-center justify-between hover:bg-[#FAF7F0] cursor-pointer transition-colors"
-          >
-            <div className="flex items-center gap-2.5">
-              <span className="text-base">🔔</span>
-              <span>Real-Time Temperature & GPS Alert Preferences</span>
-            </div>
-            <ChevronRight className="w-4 h-4 text-[#8C8275]" />
-          </div>
-
-          <div 
-            onClick={() => setActiveModal('certs')}
-            className="p-3.5 rounded-xl border border-[#E6E1D5] flex items-center justify-between hover:bg-[#FAF7F0] cursor-pointer transition-colors"
-          >
-            <div className="flex items-center gap-2.5">
-              <span className="text-base">📜</span>
-              <span>Cold-Chain SLA & Compliance Certifications</span>
-            </div>
-            <ChevronRight className="w-4 h-4 text-[#8C8275]" />
-          </div>
-
-          <div 
-            onClick={() => setActiveModal('help')}
-            className="p-3.5 rounded-xl border border-[#E6E1D5] flex items-center justify-between hover:bg-[#FAF7F0] cursor-pointer transition-colors"
-          >
-            <div className="flex items-center gap-2.5">
-              <span className="text-base">❓</span>
-              <span>Help, Support & Toll-Free Dispatch Helpline</span>
-            </div>
-            <ChevronRight className="w-4 h-4 text-[#8C8275]" />
-          </div>
-        </div>
-
-        {onLogout && (
-          <button 
-            onClick={onLogout}
-            className="w-full py-3.5 bg-[#B85C38] hover:bg-[#9E4D1B] text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 shadow-md transition-all mt-4 cursor-pointer"
-          >
-            <LogOut className="w-4 h-4 text-white" />
-            <span>Logout of SafeXpress Logistics</span>
-          </button>
-        )}
       </div>
 
-      {/* Modal 1: Account Settings & Security */}
-      {activeModal === 'settings' && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 border border-[#E6E1D5] shadow-2xl space-y-4 animate-scale-in">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E6E1D5]">
-              <div className="flex items-center gap-2">
-                <Settings className="w-5 h-5 text-[#354424]" />
-                <h3 className="text-lg font-extrabold text-[#2D2620]">Account & Blockchain Security</h3>
-              </div>
-              <button onClick={() => setActiveModal(null)} className="w-8 h-8 rounded-full bg-[#FAF7F0] border border-[#E6E1D5] flex items-center justify-center text-[#666057] cursor-pointer">
-                <X className="w-4 h-4" />
-              </button>
+      <div className="bg-white rounded-3xl border border-[#E6E1D5] p-5 sm:p-6 space-y-6 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-4 bg-[#FAF7F0] p-4 rounded-2xl border border-[#E6E1D5]">
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 rounded-2xl bg-[#354424] text-white flex items-center justify-center shadow-xs">
+              <Truck className="w-7 h-7" />
             </div>
-            <div className="space-y-2.5 text-xs">
-              <div className="p-3 rounded-xl bg-[#FAF7F0] border border-[#E6E1D5]">
-                <span className="text-[#666057] block font-semibold">Web3 Signer Address</span>
-                <span className="font-mono font-extrabold text-[#2D2620] break-all">0x70997970C51812dc3A010C7d01b50e0d17dc79C8</span>
-              </div>
-              <div className="p-3 rounded-xl bg-[#FAF7F0] border border-[#E6E1D5] flex justify-between items-center">
-                <span className="text-[#666057] font-semibold">Smart Contract Role</span>
-                <span className="px-2.5 py-0.5 rounded-full bg-[#EBF3E8] text-[#354424] font-bold border border-[#D4E4CE]">LOGISTICS_ROLE</span>
-              </div>
-              <div className="p-3 rounded-xl bg-[#FAF7F0] border border-[#E6E1D5] flex justify-between items-center">
-                <span className="text-[#666057] font-semibold">Carrier Interstate License</span>
-                <span className="font-extrabold text-[#2D2620]">MH-LOG-2024-8842</span>
-              </div>
-              <div className="p-3 rounded-xl bg-[#FAF7F0] border border-[#E6E1D5] flex justify-between items-center">
-                <span className="text-[#666057] font-semibold">Active Reefer Fleet</span>
-                <span className="font-extrabold text-[#354424]">12 Certified Vehicles</span>
+            <div>
+              <h2 className="text-xl font-extrabold text-[#2D2620]">{displayName}</h2>
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-[#354424] bg-[#F4F5E6] border border-[#C2CBAD] px-2.5 py-0.5 rounded-full mt-1">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                LOGISTICS_ROLE
+              </span>
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#E6E1D5] rounded-2xl px-4 py-2.5 text-right">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#666057] block">
+              On-Chain INR Wallet
+            </span>
+            <span className="text-lg font-extrabold text-[#354424] font-mono flex items-center justify-end gap-1">
+              <IndianRupee className="w-4 h-4" />
+              {loading ? 'Loading...' : formatInr(profile?.balancePaise ?? 0).replace('₹ ', '')}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+          <div className="bg-[#FAF7F0] rounded-2xl p-4 border border-[#E6E1D5] space-y-3">
+            <h3 className="font-extrabold uppercase tracking-wider text-[#666057] text-[11px]">
+              Entity Authorization
+            </h3>
+            <div className="flex justify-between items-center">
+              <span className="text-[#666057] font-semibold">Authorized Role</span>
+              <span className="font-bold text-[#2D2620]">{displayName}</span>
+            </div>
+            <div className="flex justify-between items-center border-t border-[#E6E1D5] pt-2.5">
+              <span className="text-[#666057] font-semibold flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#556B2F]" /> Contract Permission
+              </span>
+              <span className="font-bold text-[#354424]">
+                CustodyTransfer + ColdChainMonitor
+              </span>
+            </div>
+          </div>
+
+          <div className="bg-[#FAF7F0] rounded-2xl p-4 border border-[#E6E1D5] space-y-3">
+            <h3 className="font-extrabold uppercase tracking-wider text-[#666057] text-[11px]">
+              Blockchain Signer Account
+            </h3>
+            <div className="space-y-1">
+              <span className="text-[#666057] font-semibold flex items-center gap-1.5">
+                <Wallet className="w-3.5 h-3.5 text-[#556B2F]" /> Signer Address
+              </span>
+              <div className="font-mono text-[11px] font-bold text-[#2D2620] bg-white border border-[#E6E1D5] rounded-xl px-3 py-2 break-all">
+                {profile?.walletAddress || 'Connected via active EVM node'}
               </div>
             </div>
           </div>
         </div>
-      )}
 
-      {/* Modal 2: Temperature & GPS Preferences */}
-      {activeModal === 'alerts' && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 border border-[#E6E1D5] shadow-2xl space-y-4 animate-scale-in">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E6E1D5]">
-              <div className="flex items-center gap-2">
-                <Bell className="w-5 h-5 text-[#B85C38]" />
-                <h3 className="text-lg font-extrabold text-[#2D2620]">Telemetry Alert Preferences</h3>
-              </div>
-              <button onClick={() => setActiveModal(null)} className="w-8 h-8 rounded-full bg-[#FAF7F0] border border-[#E6E1D5] flex items-center justify-center text-[#666057] cursor-pointer">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="space-y-3 text-xs">
-              <div className="p-3 rounded-xl bg-[#FAF7F0] border border-[#E6E1D5] flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-[#2D2620] block">Reefer Temp Breach Alerts (&gt; 8.0°C)</span>
-                  <span className="text-[11px] text-[#666057]">Instant push notification & driver dispatch alarm</span>
-                </div>
-                <span className="w-6 h-6 rounded-full bg-[#354424] text-white flex items-center justify-center text-xs font-bold">✓</span>
-              </div>
-              <div className="p-3 rounded-xl bg-[#FAF7F0] border border-[#E6E1D5] flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-[#2D2620] block">GPS Geofence Route Deviation</span>
-                  <span className="text-[11px] text-[#666057]">Trigger warning if reefer vehicle exits NH corridor</span>
-                </div>
-                <span className="w-6 h-6 rounded-full bg-[#354424] text-white flex items-center justify-center text-xs font-bold">✓</span>
-              </div>
-              <div className="p-3 rounded-xl bg-[#FAF7F0] border border-[#E6E1D5] flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-[#2D2620] block">Smart Seal Tamper Sensor</span>
-                  <span className="text-[11px] text-[#666057]">Immediate on-chain anomaly broadcast on door breach</span>
-                </div>
-                <span className="w-6 h-6 rounded-full bg-[#354424] text-white flex items-center justify-center text-xs font-bold">✓</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal 3: SLA & Certifications */}
-      {activeModal === 'certs' && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 border border-[#E6E1D5] shadow-2xl space-y-4 animate-scale-in">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E6E1D5]">
-              <div className="flex items-center gap-2">
-                <FileText className="w-5 h-5 text-[#556B2F]" />
-                <h3 className="text-lg font-extrabold text-[#2D2620]">Cold-Chain SLA Certifications</h3>
-              </div>
-              <button onClick={() => setActiveModal(null)} className="w-8 h-8 rounded-full bg-[#FAF7F0] border border-[#E6E1D5] flex items-center justify-center text-[#666057] cursor-pointer">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="space-y-2.5 text-xs">
-              <div className="p-3 rounded-xl bg-[#FAF7F0] border border-[#E6E1D5]">
-                <div className="flex justify-between items-center">
-                  <span className="font-extrabold text-[#2D2620]">ISO 22000:2018</span>
-                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">ACTIVE</span>
-                </div>
-                <p className="text-[11px] text-[#666057] mt-1">Food Safety Management System for cold-chain transportation.</p>
-              </div>
-              <div className="p-3 rounded-xl bg-[#FAF7F0] border border-[#E6E1D5]">
-                <div className="flex justify-between items-center">
-                  <span className="font-extrabold text-[#2D2620]">WHO Good Distribution Practices (GDP)</span>
-                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">CERTIFIED</span>
-                </div>
-                <p className="text-[11px] text-[#666057] mt-1">Compliant temperature calibration logs with automated IoT logging.</p>
-              </div>
-              <div className="p-3 rounded-xl bg-[#FAF7F0] border border-[#E6E1D5]">
-                <div className="flex justify-between items-center">
-                  <span className="font-extrabold text-[#2D2620]">FSSAI Central Food Logistics License</span>
-                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">VERIFIED</span>
-                </div>
-                <p className="text-[11px] text-[#666057] mt-1">License No: 10019022009841 • Valid thru Oct 2028.</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal 4: Help & Support */}
-      {activeModal === 'help' && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 border border-[#E6E1D5] shadow-2xl space-y-4 animate-scale-in">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E6E1D5]">
-              <div className="flex items-center gap-2">
-                <HelpCircle className="w-5 h-5 text-[#354424]" />
-                <h3 className="text-lg font-extrabold text-[#2D2620]">Operations Support Desk</h3>
-              </div>
-              <button onClick={() => setActiveModal(null)} className="w-8 h-8 rounded-full bg-[#FAF7F0] border border-[#E6E1D5] flex items-center justify-center text-[#666057] cursor-pointer">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="space-y-3 text-xs">
-              <div className="p-3.5 rounded-2xl bg-[#FAF7F0] border border-[#E6E1D5] space-y-2">
-                <span className="font-extrabold text-[#2D2620] block">24/7 Logistics Dispatch Helpline</span>
-                <div className="flex items-center gap-2 text-sm font-black text-[#354424]">
-                  <Phone className="w-4 h-4" />
-                  <span>1800-419-AGRI (Toll Free)</span>
-                </div>
-                <p className="text-[11px] text-[#666057]">Dedicated support for transit reefer breakdowns, route checkpoints, and smart seal resets.</p>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-[#FAF7F0] border border-[#E6E1D5] space-y-1">
-                <span className="font-extrabold text-[#2D2620] block">SafeXpress Control Hub</span>
-                <p className="text-[11px] text-[#666057]">controlroom@safexpress-agri.com</p>
-                <p className="text-[11px] text-[#666057]">NH-48 Logistics Hub, Chakan, Pune - 410501</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
+        <button
+          onClick={onLogout}
+          className="w-full py-3 bg-[#B85C38] hover:bg-[#9E4D1B] text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+        >
+          <LogOut className="w-4 h-4 text-white" />
+          <span>Logout / Switch Portal</span>
+        </button>
+      </div>
     </div>
   );
 };

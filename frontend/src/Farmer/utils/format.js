@@ -72,7 +72,7 @@ export function getBatchCropName(batch) {
 }
 
 export function getBatchStateValue(batch) {
-  return batch?.currentState || batch?.current_state || 'REGISTERED';
+  return batch?.currentState || batch?.current_state || batch?.state || 'REGISTERED';
 }
 
 export function getBatchHarvestDate(batch) {

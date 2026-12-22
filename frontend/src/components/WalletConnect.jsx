@@ -39,11 +39,11 @@ export const ROLE_IDENTITIES = {
     badge: 'bg-emerald-100 text-emerald-800 border-emerald-300',
   },
   logistics: {
-    name: 'Safexpress Logistics',
-    roleTitle: 'Logistics',
-    id: 'TRANS-DL-804',
-    org: 'Safexpress Cold Fleet North-West',
-    upi: 'safexpress.fleet@icici',
+    name: 'Logistics Manager',
+    roleTitle: 'Logistics Manager',
+    id: 'ROLE-LOGISTICS',
+    org: 'Single-Entity Cold-Chain Transport',
+    upi: 'logistics@agrichain.inr',
     badge: 'bg-blue-100 text-blue-800 border-blue-300',
   },
   darkstore: {
