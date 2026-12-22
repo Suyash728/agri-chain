@@ -55,11 +55,11 @@ export const ROLE_IDENTITIES = {
     badge: 'bg-purple-100 text-purple-800 border-purple-300',
   },
   consumer: {
-    name: 'Priya Sharma',
+    name: 'Consumer',
     roleTitle: 'Consumer',
-    id: 'CITIZEN-IN-109',
-    org: 'Verified Retail Customer',
-    upi: 'priya.sharma@okaxis',
+    id: 'ROLE-CONSUMER',
+    org: 'Single-Entity Retail Buyer',
+    upi: 'consumer@agrichain.inr',
     badge: 'bg-amber-100 text-amber-800 border-amber-300',
   },
   admin: {

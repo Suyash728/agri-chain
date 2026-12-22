@@ -115,6 +115,19 @@ export default function App() {
           : 'dashboard';
       };
 
+      const normalizeConsumerTab = (tab) => {
+        if (['products', 'categories', 'favorites', 'cart', 'onboarding', 'home'].includes(tab)) {
+          return 'home';
+        }
+        if (['journey', 'scan', 'trace', 'origin', 'farm-origin', 'blockchain-verification'].includes(tab)) {
+          return 'journey';
+        }
+        if (['transactions', 'orders', 'wallet'].includes(tab)) {
+          return 'transactions';
+        }
+        return tab === 'profile' ? 'profile' : 'home';
+      };
+
       const getSavedTab = (r, defaultTab) => {
         if (r === 'consumer' && isConsumerTraceRoute) {
           return 'journey';
@@ -123,6 +136,7 @@ export default function App() {
           if (r === 'farmer') return normalizeFarmerTab(urlTab);
           if (r === 'logistics') return normalizeLogisticsTab(urlTab);
           if (r === 'darkstore') return normalizeDarkStoreTab(urlTab);
+          if (r === 'consumer') return normalizeConsumerTab(urlTab);
           return urlTab;
         }
         const s = storageGet(`agrichain_${r}_tab`);
@@ -130,6 +144,7 @@ export default function App() {
           if (r === 'farmer') return normalizeFarmerTab(s);
           if (r === 'logistics') return normalizeLogisticsTab(s);
           if (r === 'darkstore') return normalizeDarkStoreTab(s);
+          if (r === 'consumer') return normalizeConsumerTab(s);
           return s;
         }
         if (r === 'logistics') {

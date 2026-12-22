@@ -6,6 +6,13 @@ Dated record of what changed and **why**, newest first. It is not a specificatio
 
 ---
 
+## 2026-12-22 — Stage 4: Consumer Portal Overhaul (branch `overhaul/capstone-v2`)
+- **Consolidated marketplace & removed duplicate views:** Deleted 18 overlapping/redundant Consumer files (`ProductsView.jsx`, `ScanProductView.jsx`, `ProductJourneyView.jsx`, `BlockchainVerificationView.jsx`, `AddressModal.jsx`, `CartView.jsx`, `OrdersView.jsx`, etc.), removed `"Priya Sharma"` and the multi-address switcher, and standardized on 4 clean tabs (`Home`, `Origin & QR Trace`, `Transactions`, `Profile`).
+- **Home & Checkout:** Built `HomeView.jsx` combining retail marketplace search/category filtering, Farmer share `%`, spoilage discount comparisons, INR cart/instant checkout (`POST /consumer/checkout`), and post-delivery spoilage remark submission (`reporter_role: "consumer"`).
+- **Origin & QR Trace:** Built `OriginQRTraceView.jsx` merging `Farm Origin` and `Scan QR` with `/consumer/trace?batch=...` URL parsing, optional `BarcodeDetector` QR image decode, vertical `BatchDropdownSelector.jsx`, 4-stage custody timestamps, Farmer Fair Share vs Final Paid `₹`, and chain spoilage remarks.
+- **Navigation fix:** Fixed a `ConsumerApp.jsx` effect dependency bug where `currentTab` locked deep-linked QR sessions onto `journey`.
+- **Verification:** `npm run build` (2.03s), Stage 4 Playwright E2E + latency (`1.31ms`–`3.04ms`, zero console/HTTP errors), Hardhat (`27/27`, 689ms), Pytest (`2/2`, 5.63s).
+
 ## 2026-12-22 — Stage 3: Dark Store Manager Portal Overhaul (branch `overhaul/capstone-v2`)
 - **Removed `Blockchain Verification` & legacy bloat:** Deleted `DarkStoreBlockchainView.jsx`, removed the `blockchain-verification` nav tab/route, deleted 11 cluttered legacy files (including hardcoded fake rider/store views `DispatchView.jsx` and `FulfillmentOrdersView.jsx`), and removed `"Anand Deshmukh"`, `"Pune Fresh Hub"`, `"Zepto"`, and `"Blinkit"` across `Dark_Store/`, `WalletConnect.jsx`, and `LoginModal.jsx`.
 - **Rebuilt `Expiry Alerts` from scratch (renamed without slash):** Built `DarkStoreExpiryAlertsView.jsx` with urgency filter summary cards (`ALL`, `CRITICAL <=24h`, `WARNING <=72h`, `HEALTHY`), exact days/hours remaining countdowns, intake timestamps, linked ESP32 sensor telemetry, and inline per-batch on-chain `reportSpoilage` price markdown controls.
