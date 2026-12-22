@@ -154,41 +154,19 @@ Lines over 128 characters are discarded whole (`CMD_REJECTED:TOO_LONG`).
 - **Virtual devices:** `simulator/simulate.py --virtual [SIM-01]` and `hardware/simulate_esp32.py --virtual SIM-02`. The seed data links `SIM-01` to `BAT-APL-903`.
 
 ## 7. Backend (`backend/`)
-- **App:** FastAPI with 88 operations on 82 paths. The routers are common, telemetry, batches, farmer, logistics, darkstore, consumer, admin, demo and devices. Docs are at `/docs`.
-- **Storage (`db.py`):** Supabase PostgreSQL when `DATABASE_URL` is set, otherwise SQLite at `backend/agrichain.db`. There are 16 tables, created on boot (`SQLITE_SCHEMA` and `migrations/001_initial_schema.sql`). The PG wrapper auto-appends `RETURNING id` to INSERTs whose SQL contains `readings`/`users`/… , so name new tables accordingly.
-- **Chain (`chain.py`):**
-  - `_send_tx` takes fees from the network (EIP-1559, with a `MIN_PRIORITY_FEE_GWEI` floor) and holds a nonce lock across allocation and broadcast.
-  - Contract addresses come from `backend/modular-deployments.json`, or from `*_ADDRESS` env vars.
-  - In production it refuses to start with Hardhat key #0.
-- **Access policy (`settings.py`):**
-  - Development is fully open.
-  - `APP_ENV=production` turns on a CORS allow-list and requires `X-Device-Key` for telemetry and device registration.
-  - It also requires `X-Admin-Token` for reset, seed, evaluate and admin writes, and hides `/demo/*` unless `DEMO_MODE=true`. See `DEPLOYMENT.md`.
-- **Times:** stored in UTC, shown in `APP_TIMEZONE` (default Asia/Kolkata) through `common.format_local_timestamp`. Use `common.iso_utc` for client-side calculations.
-- **Price trail (`GET /batches/{id}/traceability`):** each stage's rate is the recorded lot price in integer paise ÷ lot weight. A stage that hasn't happened is `null`, and shares appear only after the sale. **Never synthesize prices or markups.** Operator inputs may be *prefilled* with suggested prices (`/batches/{id}` `suggested_*`).
-- **No invented data in API responses.** Ratings, review counts, certificates and KPIs come from the database, or are `null` / empty with an honest label.
+- **App:** Async FastAPI (`backend/main.py`) with routers `common`, `telemetry`, `batches`, `farmer`, `logistics`, `darkstore`, `consumer`, `admin`, and `devices`. Docs are at `/docs`.
+- **Write-through projection (`projection.py`, `db.py`):** SQLite runs in `WAL` mode with composite indexes (PostgreSQL when `DATABASE_URL` is set). Mutating calls execute real EVM transactions via `chain.py`, decode events from receipts, and atomically update `role_wallets`, `batches`, `custody_events`, `wallet_transactions`, and `spoilage_reports`. `GET` endpoints read strictly from indexed SQL (P99 < 40 ms locally) without N+1 RPC loops.
+- **Single-entity roles (`common.py`):** Five canonical roles (`admin`, `farmer`, `logistics`, `darkstore`, `consumer`), mapped on local Hardhat (`chainId == 31337`) to accounts `#0`–`#4`.
+- **Access policy (`settings.py`):** `APP_ENV=production` turns on a CORS allow-list, requires `X-Device-Key` for telemetry/device registration, and requires `X-Admin-Token` for reset/seed/admin writes.
+- **Times:** stored in UTC, shown in `APP_TIMEZONE` (default Asia/Kolkata) through `common.format_local_timestamp`.
+- **Role-scoped price trail (`GET /api/batches/{id}/traceability?role=...`):** Farmer and Admin see the full waterfall (`Farmer -> Logistics Manager -> Dark Store Manager -> Consumer`) plus spoilage deductions; Logistics/Dark Store see their own procurement/selling cashflows; Consumer sees final retail price, Farmer share, and spoilage remarks.
 
-## 8. AI Trust Layer (`trust-layer/`)
-- **Pipeline:** schema and range checks → plausibility (Haversine velocity, rate-of-change, timestamp order) → 11-D features → Isolation Forest → replay and integrity → verdict (`VALID`, `ANOMALOUS`, `BREACH`, `INSUFFICIENT_EVIDENCE`).
-- **What it outputs:** valid and breach readings are anchored; anomalous readings go to the hash-chained quarantine (`GET /quarantine/verify-integrity`).
-- **Reproduced metrics** (seed 42, default config, 5 sequences per fault type, faults from the same simulator):
-  - F1 0.9722, precision 94.59%, recall 100%, **false-positive rate on normal data 40%** (35% at 20 sequences per fault).
-  - **With the Isolation Forest disabled: F1 1.000, FPR 0%.** The deterministic rules catch every synthetic fault, and the IF only adds false positives.
-  - The IF's features include absolute lat/lon/temp, so real device data is flagged almost every time.
-  - The previously published P 96.30% / R 98.18% does not reproduce.
-
-## 9. Smart Contracts (`contracts/`)
-- **Contracts:** `ProductRegistry`, `CustodyTransfer`, `ColdChainMonitor`, `PolicyConfig` and `AccessControlRoles` (OpenZeppelin `AccessControl` + `Pausable`). The legacy `AgriChainCore` is kept for backward compatibility.
-- **Compiler:** solc 0.8.28; the sources declare `pragma ^0.8.20`.
-- **Integer-only on-chain:** `pricePaise` (uint256) and `tempDeciC` (int256).
-- **Gas (reproduced):** `recordConditionsBatch` saves **45.31% / 51.31% / 54.31%** at N = 5 / 10 / 20. A single modular write costs 73.6k gas vs 28.7k for the monolithic contract.
-- **Known caveats:**
-  - silent `int64`/`uint32` narrowing in `ColdChainMonitor`;
-  - stage skipping is allowed;
-  - there's no current-holder check;
-  - `cumulativePricePaise` is overwritten;
-  - `block.timestamp` is used rather than the measurement time.
-- **Deploying:** `deploy_amoy.cjs` grants persona roles only on local networks, and refuses Hardhat key #0 on public ones.
+## 8. Contracts (`contracts/`)
+- **Contracts:** `INRWalletLedger`, `ProductRegistry`, `CustodyTransfer`, `ColdChainMonitor`, `PolicyConfig`, and `AccessControlRoles` (OpenZeppelin `AccessControl`, `Pausable`, `ReentrancyGuard`, `SafeCast`).
+- **Compiler:** solc 0.8.28 (`pragma ^0.8.20`).
+- **Integer-only on-chain:** `pricePaise` (`uint256`), `deductionBps` (`uint16`), and `tempDeciC` (`int256`).
+- **On-chain INR wallets & spoilage:** `CustodyTransfer.transferCustody` atomically settles `INRWalletLedger` balances between buyer and seller. `CustodyTransfer.reportSpoilage` stores an immutable `SpoilageRecord` and degrades `activePricePaise` on-chain.
+- **Physical IoT anchor:** `ColdChainMonitor.anchorHardwareBatch` anchors ESP32 SHA-256 `recordHash` and sensor metrics on-chain.
 
 ## 10. Frontend (`frontend/`)
 - **Stack:** React 18 + Vite + Tailwind + `lucide-react` + `ethers` v6. Role portals sit under `Farmer/`, `Logistic_Partner/`, `Dark_Store/` and `Consumer/`; `components/` holds Admin, God Mode, wallet and the IoT picker.

@@ -1,5 +1,16 @@
 [
   {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "walletLedgerAddress",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "nonpayable",
+    "type": "constructor"
+  },
+  {
     "inputs": [],
     "name": "AccessControlBadConfirmation",
     "type": "error"
@@ -31,6 +42,42 @@
     "type": "error"
   },
   {
+    "inputs": [],
+    "name": "ReentrancyGuardReentrantCall",
+    "type": "error"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "batchId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "farmer",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "askingPricePaise",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "timestamp",
+        "type": "uint256"
+      }
+    ],
+    "name": "CustodyInitialized",
+    "type": "event"
+  },
+  {
     "anonymous": false,
     "inputs": [
       {
@@ -60,7 +107,19 @@
       {
         "indexed": false,
         "internalType": "uint256",
-        "name": "pricePaise",
+        "name": "settledPaise",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "nextAskingPricePaise",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "timestamp",
         "type": "uint256"
       }
     ],
@@ -78,6 +137,43 @@
       }
     ],
     "name": "Paused",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "batchId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "priceBeforePaise",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "priceAfterPaise",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "deductionPaise",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "timestamp",
+        "type": "uint256"
+      }
+    ],
+    "name": "PriceDegraded",
     "type": "event"
   },
   {
@@ -159,6 +255,73 @@
     "anonymous": false,
     "inputs": [
       {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "batchId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "internalType": "string",
+        "name": "reporterRole",
+        "type": "string"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "reporter",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "enum CustodyTransfer.CustodyState",
+        "name": "stage",
+        "type": "uint8"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint16",
+        "name": "deductionBps",
+        "type": "uint16"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "priceBeforePaise",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "priceAfterPaise",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "deductionPaise",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "string",
+        "name": "remark",
+        "type": "string"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "timestamp",
+        "type": "uint256"
+      }
+    ],
+    "name": "SpoilageReported",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
         "indexed": false,
         "internalType": "address",
         "name": "account",
@@ -167,6 +330,32 @@
     ],
     "name": "Unpaused",
     "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "ledgerAddress",
+        "type": "address"
+      }
+    ],
+    "name": "WalletLedgerUpdated",
+    "type": "event"
+  },
+  {
+    "inputs": [],
+    "name": "CONSUMER_ROLE",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
   },
   {
     "inputs": [],
@@ -234,6 +423,19 @@
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "SETTLER_ROLE",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "bytes32",
@@ -255,8 +457,28 @@
       },
       {
         "internalType": "uint256",
-        "name": "cumulativePricePaise",
+        "name": "farmerBasePricePaise",
         "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "activePricePaise",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "lastSettledPaise",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "totalSpoilageDeductionPaise",
+        "type": "uint256"
+      },
+      {
+        "internalType": "bool",
+        "name": "isSpoiled",
+        "type": "bool"
       },
       {
         "internalType": "bool",
@@ -305,6 +527,111 @@
     "inputs": [
       {
         "internalType": "bytes32",
+        "name": "batchId",
+        "type": "bytes32"
+      }
+    ],
+    "name": "getCustodyDetails",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "currentHolder",
+        "type": "address"
+      },
+      {
+        "internalType": "enum CustodyTransfer.CustodyState",
+        "name": "state",
+        "type": "uint8"
+      },
+      {
+        "internalType": "uint256",
+        "name": "farmerBasePricePaise",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "activePricePaise",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "lastSettledPaise",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "totalSpoilageDeductionPaise",
+        "type": "uint256"
+      },
+      {
+        "internalType": "bool",
+        "name": "isSpoiled",
+        "type": "bool"
+      },
+      {
+        "internalType": "bool",
+        "name": "exists",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "batchId",
+        "type": "bytes32"
+      }
+    ],
+    "name": "getCustodyHistory",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "enum CustodyTransfer.CustodyState",
+            "name": "state",
+            "type": "uint8"
+          },
+          {
+            "internalType": "address",
+            "name": "fromHolder",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "toHolder",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "settledPaise",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "askingPricePaise",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "timestamp",
+            "type": "uint256"
+          }
+        ],
+        "internalType": "struct CustodyTransfer.StageRecord[]",
+        "name": "",
+        "type": "tuple[]"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
         "name": "role",
         "type": "bytes32"
       }
@@ -315,6 +642,72 @@
         "internalType": "bytes32",
         "name": "",
         "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "batchId",
+        "type": "bytes32"
+      }
+    ],
+    "name": "getSpoilageRecords",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "string",
+            "name": "reporterRole",
+            "type": "string"
+          },
+          {
+            "internalType": "address",
+            "name": "reporter",
+            "type": "address"
+          },
+          {
+            "internalType": "enum CustodyTransfer.CustodyState",
+            "name": "stage",
+            "type": "uint8"
+          },
+          {
+            "internalType": "uint16",
+            "name": "deductionBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint256",
+            "name": "priceBeforePaise",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "priceAfterPaise",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "deductionPaise",
+            "type": "uint256"
+          },
+          {
+            "internalType": "string",
+            "name": "remark",
+            "type": "string"
+          },
+          {
+            "internalType": "uint256",
+            "name": "timestamp",
+            "type": "uint256"
+          }
+        ],
+        "internalType": "struct CustodyTransfer.SpoilageRecord[]",
+        "name": "",
+        "type": "tuple[]"
       }
     ],
     "stateMutability": "view",
@@ -381,6 +774,29 @@
     "type": "function"
   },
   {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "batchId",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "address",
+        "name": "initialHolder",
+        "type": "address"
+      },
+      {
+        "internalType": "uint256",
+        "name": "farmerAskingPricePaise",
+        "type": "uint256"
+      }
+    ],
+    "name": "initializeCustodyWithPrice",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
     "inputs": [],
     "name": "pause",
     "outputs": [],
@@ -422,6 +838,29 @@
     "inputs": [
       {
         "internalType": "bytes32",
+        "name": "batchId",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "uint16",
+        "name": "deductionBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "string",
+        "name": "remark",
+        "type": "string"
+      }
+    ],
+    "name": "reportSpoilage",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
         "name": "role",
         "type": "bytes32"
       },
@@ -432,6 +871,19 @@
       }
     ],
     "name": "revokeRole",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "walletLedgerAddress",
+        "type": "address"
+      }
+    ],
+    "name": "setWalletLedger",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -474,7 +926,7 @@
       },
       {
         "internalType": "uint256",
-        "name": "pricePaise",
+        "name": "nextAskingPricePaise",
         "type": "uint256"
       }
     ],
@@ -488,6 +940,19 @@
     "name": "unpause",
     "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "walletLedger",
+    "outputs": [
+      {
+        "internalType": "contract INRWalletLedger",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   }
 ]

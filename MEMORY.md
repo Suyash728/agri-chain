@@ -6,6 +6,11 @@ Dated record of what changed and **why**, newest first. It is not a specificatio
 
 ---
 
+## 2026-12-22 — Stage 0 Foundation: INR Wallet Ledger, On-Chain Spoilage, Single-Entity Roles & Async Backend
+- **Single-entity roles:** Collapsed multi-store/multi-address personas and purged fictional names, `God Mode`, `Demo Lab`, and simulated ML telemetry paths in favor of 5 canonical roles (`Farmer`, `Logistics Manager`, `Dark Store Manager`, `Consumer`, `Admin`) mapped deterministically to Hardhat accounts `#0`–`#4` locally.
+- **Contracts (`contracts/contracts/`):** Added `INRWalletLedger.sol` (integer paise balances + atomic `settleTransfer`) and upgraded `CustodyTransfer.sol` with atomic wallet settlement on custody handoff plus `reportSpoilage(batchId, deductionBps, remark)` for automatic on-chain price degradation. Added `SafeCast` and `anchorHardwareBatch` to `ColdChainMonitor.sol`. Hardhat suite: 27/27 passing.
+- **Async backend (`backend/`):** Rewrote FastAPI routers as `async` endpoints backed by an indexed SQLite WAL write-through projection (`projection.py`) updated from decoded EVM receipts (`chain.py`), plus live RPC explorer routes (`/api/admin/blockchain`, `/api/admin/contracts`) and on-chain seeding (`/api/admin/seed`, `/api/admin/reset`). Latency benchmark: mean 3.63 ms, P99 38.82 ms (< 300 ms target).
+
 ## 2026-11-29 — Windows 10/11 support
 - **Launchers.** Every `.sh` has a `.bat` twin, and the `.bat` files share `scripts/windows/find_python.bat`. The old `run.bat` read `%ERRORLEVEL%` inside a parenthesized block, so with no Python installed it still chose `python` and died with a cryptic error, and it never tried `py -3`. `hardware/run_monitor.sh` pointed at `hardware/.venv` and `hardware/hardware/...`; it now delegates to the root script.
 - **Monitor.** `monitor_live.py` imported `termios`/`tty` at module level, so it crashed on Windows at import. It now reads keys through `msvcrt` there, auto-detects the ESP32 port by USB VID (COMx), and explains Windows port errors. `platformio.ini` no longer hardcodes `/dev/ttyUSB0`.

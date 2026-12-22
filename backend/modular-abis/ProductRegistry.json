@@ -71,6 +71,18 @@
         "type": "string"
       },
       {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "quantityKg",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "basePricePaise",
+        "type": "uint256"
+      },
+      {
         "indexed": true,
         "internalType": "address",
         "name": "farmer",
@@ -183,6 +195,19 @@
   },
   {
     "inputs": [],
+    "name": "CONSUMER_ROLE",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "DEFAULT_ADMIN_ROLE",
     "outputs": [
       {
@@ -247,6 +272,19 @@
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "SETTLER_ROLE",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "bytes32",
@@ -291,6 +329,16 @@
         "type": "uint256"
       },
       {
+        "internalType": "uint256",
+        "name": "quantityKg",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "basePricePaise",
+        "type": "uint256"
+      },
+      {
         "internalType": "address",
         "name": "farmer",
         "type": "address"
@@ -327,6 +375,55 @@
       {
         "internalType": "uint256",
         "name": "harvestDate",
+        "type": "uint256"
+      },
+      {
+        "internalType": "address",
+        "name": "farmer",
+        "type": "address"
+      },
+      {
+        "internalType": "bool",
+        "name": "exists",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "batchId",
+        "type": "bytes32"
+      }
+    ],
+    "name": "getBatchDetails",
+    "outputs": [
+      {
+        "internalType": "string",
+        "name": "cropName",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "originFarm",
+        "type": "string"
+      },
+      {
+        "internalType": "uint256",
+        "name": "harvestDate",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "quantityKg",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "basePricePaise",
         "type": "uint256"
       },
       {
@@ -489,6 +586,49 @@
       }
     ],
     "name": "registerBatch",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "batchId",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "string",
+        "name": "cropName",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "originFarm",
+        "type": "string"
+      },
+      {
+        "internalType": "uint256",
+        "name": "harvestDate",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "quantityKg",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "basePricePaise",
+        "type": "uint256"
+      },
+      {
+        "internalType": "address",
+        "name": "farmer",
+        "type": "address"
+      }
+    ],
+    "name": "registerBatchWithDetails",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"

@@ -78,4 +78,18 @@ describe("ColdChainMonitor (Batched Oracle Writes & Role Enforcement)", function
       monitor.connect(oracle).recordConditionsBatch(batchIds, temps, hums, breaches)
     ).to.be.revertedWith("ColdChainMonitor: length mismatch");
   });
+
+  it("oracle can anchor physical ESP32 hardware record hash", async function () {
+    const recHash = ethers.keccak256(ethers.toUtf8Bytes("esp32-sample-record"));
+    await expect(
+      monitor.connect(oracle).anchorHardwareBatch(batchId1, "ESP32-PENTAD-01", recHash, 45, 86, false, 0)
+    )
+      .to.emit(monitor, "HardwareAnchored")
+      .withArgs(batchId1, "ESP32-PENTAD-01", recHash, 45, 86, false, 0, (v) => v > 0);
+
+    const anchors = await monitor.getHardwareAnchors(batchId1);
+    expect(anchors.length).to.equal(1);
+    expect(anchors[0].deviceId).to.equal("ESP32-PENTAD-01");
+    expect(anchors[0].recordHash).to.equal(recHash);
+  });
 });

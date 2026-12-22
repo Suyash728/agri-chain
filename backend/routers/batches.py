@@ -1,715 +1,383 @@
+import time
 from datetime import datetime, timezone
-from typing import List
+from typing import List, Optional
 
-from fastapi import APIRouter, HTTPException, File, UploadFile, Form
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 
 import chain
 import ipfs
-from db import get_connection
-from common import (
-    PARTICIPANT_ADDRESSES,
-    format_local_timestamp,
-    iso_utc,
-    origin_meta_value,
+import projection
+from common import ROLE_LABELS, STATE_LABELS, _resolve_crop_icon, format_local_timestamp, normalize_role
+from db import get_connection, run_db
+from schemas import (
+    BatchDocumentResponse,
+    CreateBatchRequest,
+    CreateBatchResponse,
+    CustodyTransferRequest,
+    CustodyTransferResponse,
+    ReviewCreateRequest,
+    SpoilageReportRequest,
+    SpoilageReportResponse,
 )
-from schemas import *
-
-import logging
-logger = logging.getLogger("agrichain.batches")
 
 router = APIRouter()
 
+
 @router.post("/batches", response_model=CreateBatchResponse)
-def post_batch(payload: CreateBatchRequest):
-    """Register a new produce batch in SQLite and on-chain."""
-    conn = get_connection()
+@router.post("/api/batches", response_model=CreateBatchResponse)
+async def post_batch(payload: CreateBatchRequest):
+    batch_id = (payload.batch_id or f"BAT-{payload.crop_name[:3].upper()}-{int(time.time())}").strip()
+    harvest_date = payload.harvest_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    if payload.quantity_kg is not None:
+        qty_kg = float(payload.quantity_kg)
+    elif payload.quantity_tonnes is not None:
+        qty_kg = float(payload.quantity_tonnes) * 1000.0
+    else:
+        qty_kg = 500.0
+
+    if payload.price_paise is not None:
+        price_paise = int(payload.price_paise)
+    elif payload.price_inr is not None:
+        price_paise = int(round(float(payload.price_inr) * 100))
+    else:
+        price_paise = 100_000  # Rs. 1,000.00 default if omitted
+
     try:
-        # Check if already exists in SQLite
-        existing = conn.execute("SELECT batch_id FROM batches WHERE batch_id = ?", (payload.batch_id,)).fetchone()
-        if existing:
-            raise HTTPException(status_code=400, detail=f"Batch {payload.batch_id} already exists")
-
-        # Register on-chain
-        try:
-            tx_hash = chain.register_batch(
-                batch_id=payload.batch_id,
-                crop_name=payload.crop_name,
-                origin_farm=payload.origin_farm,
-                harvest_date=payload.harvest_date,
-                farmer_address=payload.farmer_address,
-            )
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"On-chain batch registration failed: {str(e)}")
-
-        cat_str = payload.category or ""
-        qty_val = payload.quantity_tonnes if payload.quantity_tonnes is not None else 0.5
-        price_val = payload.price_inr if payload.price_inr is not None else 2500.0
-        encoded_origin = f"{payload.origin_farm} ||cat={cat_str}||qty={qty_val}||price={price_val}"
-
-        # Store in SQLite
-        conn.execute(
-            """
-            INSERT INTO batches (batch_id, crop_name, origin_farm, harvest_date, farmer_name)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (payload.batch_id, payload.crop_name, encoded_origin, payload.harvest_date, payload.farmer_name),
+        res = await chain.exec_chain(
+            projection.create_batch_onchain,
+            batch_id=batch_id,
+            crop_name=payload.crop_name.strip(),
+            origin_farm=payload.origin_farm.strip(),
+            harvest_date=harvest_date,
+            quantity_kg=qty_kg,
+            price_paise=price_paise,
+            category=payload.category,
+            shelf_life_days=payload.shelf_life_days,
         )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"On-chain batch registration failed: {e}")
 
-        # Store initial REGISTERED custody event with registered price
-        price_paise = int(price_val * 100)
-        conn.execute(
-            """
-            INSERT INTO custody_events (batch_id, from_holder, to_holder, state, price_paise, tx_hash)
-            VALUES (?, NULL, ?, 'REGISTERED', ?, ?)
-            """,
-            (payload.batch_id, payload.farmer_name, price_paise, tx_hash),
-        )
-        conn.commit()
-
-        return CreateBatchResponse(
-            batch_id=payload.batch_id,
-            crop_name=payload.crop_name,
-            origin_farm=payload.origin_farm,
-            harvest_date=payload.harvest_date,
-            farmer_name=payload.farmer_name,
-            tx_hash=tx_hash,
-        )
-    finally:
-        conn.close()
+    return CreateBatchResponse(
+        batch_id=res["batch_id"],
+        crop_name=res["crop_name"],
+        origin_farm=res["origin_farm"],
+        harvest_date=res["harvest_date"],
+        quantity_kg=res["quantity_kg"],
+        farmer_base_price_paise=res["farmer_base_price_paise"],
+        active_price_paise=res["active_price_paise"],
+        tx_hash=res["tx_hash"],
+        block_number=res.get("block_number"),
+        gas_used=res.get("gas_used"),
+    )
 
 
 @router.post("/batches/{batch_id}/custody", response_model=CustodyTransferResponse)
-def post_custody(batch_id: str, payload: CustodyTransferRequest):
-    """Transfer custody of a batch in SQLite and on-chain."""
+@router.post("/api/batches/{batch_id}/custody", response_model=CustodyTransferResponse)
+async def post_custody(batch_id: str, payload: CustodyTransferRequest):
+    state_upper = payload.state.strip().upper()
+    default_to_role = {
+        "IN_TRANSIT": "logistics",
+        "IN_STORAGE": "darkstore",
+        "AT_RETAIL": "darkstore",
+        "SOLD": "consumer",
+    }.get(state_upper, "logistics")
+    to_role = payload.to_role or payload.to_holder or default_to_role
+
+    try:
+        res = await chain.exec_chain(
+            projection.transfer_custody_onchain,
+            batch_id=batch_id,
+            to_role=to_role,
+            new_state=state_upper,
+            next_asking_price_paise=int(payload.price_paise or 0),
+            actor_role=payload.actor_role,
+        )
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"On-chain custody transfer failed: {e}")
+
+    return CustodyTransferResponse(**res)
+
+
+@router.post("/batches/{batch_id}/spoilage", response_model=SpoilageReportResponse)
+@router.post("/api/batches/{batch_id}/spoilage", response_model=SpoilageReportResponse)
+async def post_spoilage(batch_id: str, payload: SpoilageReportRequest):
+    if payload.deduction_bps is not None:
+        bps = int(payload.deduction_bps)
+    elif payload.deduction_pct is not None:
+        bps = int(round(float(payload.deduction_pct) * 100))
+    else:
+        raise HTTPException(status_code=400, detail="Provide deduction_bps (1..10000) or deduction_pct (0..100)")
+
+    if not (1 <= bps <= 10000):
+        raise HTTPException(status_code=400, detail="Deduction must be between 1 and 10000 bps (0.01% - 100%)")
+
+    try:
+        res = await chain.exec_chain(
+            projection.report_spoilage_onchain,
+            batch_id=batch_id,
+            reporter_role=payload.reporter_role,
+            deduction_bps=bps,
+            remark=payload.remark,
+        )
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"On-chain spoilage report failed: {e}")
+
+    return SpoilageReportResponse(
+        batch_id=res["batch_id"],
+        reporter_role=res["reporter_label"],
+        stage=res["stage"],
+        deduction_bps=res["deduction_bps"],
+        price_before_paise=res["price_before_paise"],
+        price_after_paise=res["price_after_paise"],
+        deduction_paise=res["deduction_paise"],
+        remark=res["remark"],
+        tx_hash=res["tx_hash"],
+        block_number=res.get("block_number"),
+        gas_used=res.get("gas_used"),
+    )
+
+
+def _list_batches_sync(state: Optional[str]):
     conn = get_connection()
     try:
-        # Verify batch exists in SQLite
-        batch_row = conn.execute("SELECT * FROM batches WHERE batch_id = ?", (batch_id,)).fetchone()
-        if not batch_row:
-            raise HTTPException(status_code=404, detail=f"Batch {batch_id} not found")
+        if state:
+            rows = conn.execute(
+                "SELECT * FROM batches WHERE current_state = ? ORDER BY created_at DESC",
+                (state.upper(),),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM batches ORDER BY created_at DESC").fetchall()
 
-        # Enforce Food Safety Circuit Breaker: block custody progression if quarantined or breached
-        is_quarantined = conn.execute(
-            """
-            SELECT 1 FROM readings WHERE batch_id = ? AND verdict IN ('QUARANTINED', 'ANOMALOUS')
-            UNION
-            SELECT 1 FROM spoilage_incidents WHERE batch_id = ? AND status IN ('BATCH_QUARANTINED', 'QUARANTINED')
-            UNION
-            SELECT 1 FROM quarantine q JOIN readings r ON q.reading_id = r.id WHERE r.batch_id = ?
-            """,
-            (batch_id, batch_id, batch_id),
-        ).fetchone() or batch_id.startswith("QUARANTINE-") or batch_id.startswith("REPLAY-")
-
-        if is_quarantined and payload.state.upper() in ("IN_STORAGE", "AT_RETAIL", "SOLD"):
-            raise HTTPException(
-                status_code=400,
-                detail=f"Circuit Breaker Active: Custody transfer to {payload.state} blocked! Batch {batch_id} is quarantined due to cold-chain breach.",
-            )
-
-        # Determine last holder
-        last_event = conn.execute(
-            "SELECT to_holder FROM custody_events WHERE batch_id = ? ORDER BY id DESC LIMIT 1",
-            (batch_id,),
-        ).fetchone()
-        from_holder = last_event["to_holder"] if last_event else batch_row["farmer_name"]
-
-        # Resolve Ethereum destination address
-        to_addr = payload.to_address
-        if not to_addr:
-            lookup = payload.to_holder.lower().strip()
-            to_addr = PARTICIPANT_ADDRESSES.get(lookup, "0x70997970C51812dc3A010C7d01b50e0d17dc79C8")
-
-        # Call on-chain transfer
-        try:
-            tx_hash = chain.transfer_custody(
-                batch_id=batch_id,
-                to_address=to_addr,
-                new_state=payload.state,
-                price_paise=payload.price_paise,
-            )
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"On-chain custody transfer failed: {str(e)}")
-
-        # Store in custody_events
-        conn.execute(
-            """
-            INSERT INTO custody_events (batch_id, from_holder, to_holder, state, price_paise, tx_hash)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (batch_id, from_holder, payload.to_holder, payload.state.upper(), payload.price_paise, tx_hash),
-        )
-        conn.commit()
-
-        return CustodyTransferResponse(
-            batch_id=batch_id,
-            from_holder=from_holder,
-            to_holder=payload.to_holder,
-            state=payload.state.upper(),
-            price_paise=payload.price_paise,
-            tx_hash=tx_hash,
-        )
+        return [
+            {
+                "batch_id": r["batch_id"],
+                "batchId": r["batch_id"],
+                "crop_name": r["crop_name"],
+                "cropName": r["crop_name"],
+                "category": r["category"],
+                "image": _resolve_crop_icon(r["crop_name"], r["category"]),
+                "origin_farm": r["origin_farm"],
+                "originFarm": r["origin_farm"],
+                "harvest_date": r["harvest_date"],
+                "harvestDate": r["harvest_date"],
+                "quantity_kg": float(r["quantity_kg"]),
+                "quantityKg": float(r["quantity_kg"]),
+                "quantity": f"{int(r['quantity_kg'])} kg",
+                "farmer_name": "Farmer",
+                "farmer_base_price_paise": int(r["farmer_base_price_paise"]),
+                "active_price_paise": int(r["active_price_paise"]),
+                "price_inr": round(int(r["active_price_paise"]) / 100.0, 2),
+                "current_state": r["current_state"],
+                "currentState": r["current_state"],
+                "current_state_label": STATE_LABELS.get(r["current_state"], r["current_state"]),
+                "current_holder": ROLE_LABELS.get(r["current_holder_role"], r["current_holder_role"]),
+                "current_holder_role": r["current_holder_role"],
+                "is_spoiled": bool(r["is_spoiled"]),
+                "total_spoilage_deduction_paise": int(r["total_spoilage_deduction_paise"] or 0),
+                "created_at": format_local_timestamp(r["created_at"]),
+            }
+            for r in rows
+        ]
     finally:
         conn.close()
 
 
+@router.get("/batches")
+@router.get("/api/batches")
+async def list_all_batches(state: Optional[str] = None):
+    return await run_db(_list_batches_sync, state)
+
+
+def _get_batch_sync(batch_id: str, viewer_role: str):
+    data = projection.get_batch_traceability_data(batch_id, viewer_role)
+    if not data:
+        return None
+    active_paise = data["activePricePaise"]
+    return {
+        "batch_id": data["batchId"],
+        "crop_name": data["product"],
+        "category": data["category"],
+        "farmer_name": "Farmer",
+        "origin_farm": data["originFarm"],
+        "harvest_date": data["harvestDate"],
+        "quantity": data["quantity"],
+        "quantity_kg": data["quantityKg"],
+        "current_state": data["currentState"],
+        "current_holder": data["currentHolder"],
+        "farmer_base_price_paise": data["farmerBasePricePaise"],
+        "active_price_paise": active_paise,
+        "latest_price_inr": round(active_paise / 100.0, 2),
+        "suggested_logistics_price_inr": round((active_paise * 1.15) / 100.0, 2),
+        "suggested_darkstore_price_inr": round((active_paise * 1.15) / 100.0, 2),
+        "is_spoiled": data["isSpoiled"],
+        "spoilage_reports": data["spoilageReports"],
+        "events": data["steps"],
+    }
+
+
+@router.get("/batches/{batch_id}")
+@router.get("/api/batches/{batch_id}")
+async def get_batch_by_id(batch_id: str, role: str = Query("farmer")):
+    data = await run_db(_get_batch_sync, batch_id, role)
+    if not data:
+        raise HTTPException(status_code=404, detail=f"Batch {batch_id} not found")
+    return data
+
+
+@router.get("/batches/{batch_id}/traceability")
+@router.get("/api/batches/{batch_id}/traceability")
+async def get_batch_traceability(batch_id: str, role: str = Query("farmer")):
+    data = await run_db(projection.get_batch_traceability_data, batch_id, role)
+    if not data:
+        raise HTTPException(status_code=404, detail=f"Batch {batch_id} not found")
+    return data
+
+
 @router.post("/batches/{batch_id}/documents", response_model=BatchDocumentResponse)
+@router.post("/api/batches/{batch_id}/documents", response_model=BatchDocumentResponse)
 async def upload_batch_document(
     batch_id: str,
     file: UploadFile = File(...),
     doc_type: str = Form("QUALITY_CERTIFICATE"),
 ):
-    """Pins an uploaded batch certificate / lab report / photo to IPFS, anchors the CID on-chain,
-
-    and stores metadata in the database.
-    """
-    conn = get_connection()
-    try:
-        batch_row = conn.execute("SELECT * FROM batches WHERE batch_id = ?", (batch_id,)).fetchone()
-        if not batch_row:
-            raise HTTPException(status_code=404, detail=f"Batch {batch_id} not found")
-
-        file_bytes = await file.read()
-        filename = file.filename or "document.pdf"
-
-        # 1. Pin to IPFS
-        pin_result = ipfs.pin_document(file_bytes, filename=filename, doc_type=doc_type.upper())
-        ipfs_uri = pin_result["ipfs_uri"]
-        gateway_url = pin_result["gateway_url"]
-
-        # 2. Anchor on-chain in ProductRegistry (Task 9.4)
-        tx_hash = None
+    def _exists():
+        conn = get_connection()
         try:
-            tx_hash = chain.set_batch_document(batch_id, doc_type.upper(), ipfs_uri)
-        except Exception as e:
-            print(f"[documents] On-chain anchoring warning: {e}")
+            return conn.execute("SELECT 1 FROM batches WHERE batch_id = ?", (batch_id,)).fetchone() is not None
+        finally:
+            conn.close()
 
-        # 3. Store document metadata in database
-        cur = conn.execute(
-            """
-            INSERT INTO batch_documents (batch_id, doc_type, ipfs_cid, file_name, tx_hash)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (batch_id, doc_type.upper(), ipfs_uri, filename, tx_hash),
-        )
-        doc_id = cur.lastrowid
-        conn.commit()
+    if not await run_db(_exists):
+        raise HTTPException(status_code=404, detail=f"Batch {batch_id} not found")
 
-        row = conn.execute("SELECT * FROM batch_documents WHERE id = ?", (doc_id,)).fetchone()
-        uploaded_at = str(row["uploaded_at"]) if row else datetime.now().isoformat()
+    file_bytes = await file.read()
+    filename = file.filename or "document.pdf"
+    pin_result = await run_db(ipfs.pin_document, file_bytes, filename, doc_type.upper())
+    ipfs_uri = pin_result["ipfs_uri"]
 
-        return BatchDocumentResponse(
-            id=doc_id or 1,
-            batch_id=batch_id,
-            doc_type=doc_type.upper(),
-            ipfs_cid=ipfs_uri,
-            file_name=filename,
-            uploaded_at=uploaded_at,
-            gateway_url=gateway_url,
-            tx_hash=tx_hash,
-        )
-    finally:
-        conn.close()
+    tx_bundle = await chain.exec_chain(chain.set_batch_document, batch_id, doc_type.upper(), ipfs_uri)
+    tx_hash = tx_bundle["tx_hash"]
+    block_num = tx_bundle.get("block_number")
+
+    def _save_doc():
+        conn = get_connection()
+        try:
+            cur = conn.execute(
+                """
+                INSERT INTO batch_documents (batch_id, doc_type, ipfs_cid, file_name, tx_hash, block_number)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (batch_id, doc_type.upper(), ipfs_uri, filename, tx_hash, block_num),
+            )
+            doc_id = cur.lastrowid
+            conn.commit()
+            row = conn.execute("SELECT * FROM batch_documents WHERE id = ?", (doc_id,)).fetchone()
+            return BatchDocumentResponse(
+                id=doc_id or 1,
+                batch_id=batch_id,
+                doc_type=doc_type.upper(),
+                ipfs_cid=ipfs_uri,
+                file_name=filename,
+                uploaded_at=str(row["uploaded_at"]) if row else datetime.now(timezone.utc).isoformat(),
+                gateway_url=pin_result["gateway_url"],
+                tx_hash=tx_hash,
+            )
+        finally:
+            conn.close()
+
+    return await run_db(_save_doc)
 
 
-@router.get("/batches/{batch_id}/documents", response_model=List[BatchDocumentResponse])
-def get_batch_documents(batch_id: str):
-    """Retrieve all anchored IPFS documents for a given batch from database and smart contract."""
+def _get_docs_sync(batch_id: str):
     conn = get_connection()
     try:
-        rows = conn.execute(
-            "SELECT * FROM batch_documents WHERE batch_id = ? ORDER BY id DESC",
-            (batch_id,),
-        ).fetchall()
-
-        results = []
-        for r in rows:
-            cid = r["ipfs_cid"].replace("ipfs://", "")
-            results.append(BatchDocumentResponse(
+        rows = conn.execute("SELECT * FROM batch_documents WHERE batch_id = ? ORDER BY id DESC", (batch_id,)).fetchall()
+        return [
+            BatchDocumentResponse(
                 id=r["id"],
                 batch_id=r["batch_id"],
                 doc_type=r["doc_type"],
                 ipfs_cid=r["ipfs_cid"],
                 file_name=r["file_name"],
                 uploaded_at=str(r["uploaded_at"]),
-                gateway_url=f"https://gateway.pinata.cloud/ipfs/{cid}",
+                gateway_url=f"https://gateway.pinata.cloud/ipfs/{r['ipfs_cid'].replace('ipfs://', '')}",
                 tx_hash=r["tx_hash"],
-            ))
-        return results
-    finally:
-        conn.close()
-
-
-@router.get("/batches")
-def list_all_batches():
-    """Return all registered batches with current status, custodian, and clean metadata."""
-    conn = get_connection()
-    try:
-        rows = conn.execute("SELECT * FROM batches ORDER BY created_at DESC").fetchall()
-        result = []
-        for r in rows:
-            raw_farm = r["origin_farm"] or ""
-            clean_farm = raw_farm.split("||")[0].strip()
-
-            ev = conn.execute(
-                "SELECT * FROM custody_events WHERE batch_id = ? ORDER BY id DESC LIMIT 1",
-                (r["batch_id"],)
-            ).fetchone()
-            current_state = ev["state"] if ev else "REGISTERED"
-            current_holder = ev["to_holder"] if ev else r["farmer_name"]
-            price_inr = (ev["price_paise"] / 100.0) if (ev and ev["price_paise"]) else 2500.0
-
-            # Parse quantity
-            qty_str = "500 kg"
-            q = origin_meta_value(raw_farm, "qty")
-            if q is not None:
-                qty_str = f"{int(q * 1000)} kg" if q < 10 else f"{int(q)} kg"
-
-            result.append({
-                "batch_id": r["batch_id"],
-                "crop_name": r["crop_name"],
-                "farmer_name": r["farmer_name"],
-                "origin_farm": clean_farm,
-                "harvest_date": r["harvest_date"],
-                "current_state": current_state,
-                "current_holder": current_holder,
-                "quantity": qty_str,
-                "price_inr": price_inr,
-                "farmer_price_inr": (ev["price_paise"] / 100.0) if (ev and ev["state"] == "REGISTERED" and ev["price_paise"]) else price_inr,
-            })
-        return result
-    finally:
-        conn.close()
-
-
-@router.get("/batches/{batch_id}")
-def get_batch_by_id(batch_id: str):
-    """Return single batch with current status, farmer base price, latest price, and suggested stage prices."""
-    conn = get_connection()
-    try:
-        r = conn.execute("SELECT * FROM batches WHERE batch_id = ?", (batch_id,)).fetchone()
-        if not r:
-            raise HTTPException(status_code=404, detail=f"Batch {batch_id} not found")
-
-        raw_farm = r["origin_farm"] or ""
-        clean_farm = raw_farm.split("||")[0].strip()
-
-        # Parse quantity and farmer price from metadata
-        parsed_qty = origin_meta_value(raw_farm, "qty")
-        qty_val = parsed_qty if parsed_qty is not None else 0.5
-        farmer_meta_price = origin_meta_value(raw_farm, "price")
-
-        qty_str = f"{int(qty_val * 1000)} kg" if qty_val < 10 else f"{int(qty_val)} kg"
-
-        events = conn.execute(
-            "SELECT * FROM custody_events WHERE batch_id = ? ORDER BY id ASC",
-            (batch_id,)
-        ).fetchall()
-
-        farmer_price_inr = farmer_meta_price or 2500.0
-        latest_price_inr = farmer_price_inr
-        current_state = "REGISTERED"
-        current_holder = r["farmer_name"]
-
-        events_list = []
-        for ev in events:
-            price_val = (ev["price_paise"] / 100.0) if ev["price_paise"] else latest_price_inr
-            if ev["state"] == "REGISTERED" and ev["price_paise"]:
-                farmer_price_inr = price_val
-            latest_price_inr = price_val
-            current_state = ev["state"]
-            current_holder = ev["to_holder"] or current_holder
-            events_list.append({
-                "id": ev["id"],
-                "state": ev["state"],
-                "from_holder": ev["from_holder"],
-                "to_holder": ev["to_holder"],
-                "price_inr": price_val,
-                "price_paise": ev["price_paise"],
-                "tx_hash": ev["tx_hash"],
-                "occurred_at": str(ev["occurred_at"]) if ev["occurred_at"] else None,
-            })
-
-        # Calculate logical suggested markup for each supply chain stage:
-        # Logistics: Farmer MRP + 15% freight (min 500, rounded to nearest 50)
-        logistics_markup = max(500, round((farmer_price_inr * 0.15) / 50) * 50)
-        suggested_logistics_price = round(farmer_price_inr + logistics_markup)
-
-        # Dark Store: Latest Price (Logistics) + 12% cooling/storage (min 400, rounded to nearest 50)
-        darkstore_markup = max(400, round((latest_price_inr * 0.12) / 50) * 50)
-        suggested_darkstore_price = round(latest_price_inr + darkstore_markup)
-
-        # Retail: Latest Price (Dark Store) + 18% consumer delivery (min 600, rounded to nearest 50)
-        retail_markup = max(600, round((latest_price_inr * 0.18) / 50) * 50)
-        suggested_retail_price = round(latest_price_inr + retail_markup)
-
-        return {
-            "batch_id": r["batch_id"],
-            "crop_name": r["crop_name"],
-            "farmer_name": r["farmer_name"],
-            "origin_farm": clean_farm,
-            "harvest_date": r["harvest_date"],
-            "quantity": qty_str,
-            "quantity_val": qty_val,
-            "current_state": current_state,
-            "current_holder": current_holder,
-            "farmer_price_inr": farmer_price_inr,
-            "latest_price_inr": latest_price_inr,
-            "suggested_logistics_price_inr": suggested_logistics_price,
-            "suggested_darkstore_price_inr": suggested_darkstore_price,
-            "suggested_retail_price_inr": suggested_retail_price,
-            "events": events_list,
-        }
-    finally:
-        conn.close()
-
-
-@router.get("/batches/{batch_id}/traceability")
-def get_batch_traceability(batch_id: str):
-    """Returns traceabilityBatch matching mockData.js shape, populated from custody_events and on-chain ConditionRecorded events."""
-    conn = get_connection()
-    try:
-        batch_row = conn.execute("SELECT * FROM batches WHERE batch_id = ?", (batch_id,)).fetchone()
-        if not batch_row:
-            raise HTTPException(status_code=404, detail=f"Batch {batch_id} not found")
-
-        raw_farm = batch_row["origin_farm"] or ""
-        clean_farm = raw_farm.split("||")[0].strip()
-
-        # Parse quantity in kg (e.g. 0.25 tonnes = 250 kg)
-        qty_kg = 500.0
-        q = origin_meta_value(raw_farm, "qty")
-        if q is not None:
-            qty_kg = q * 1000.0 if q < 20.0 else q
-        qty_str = f"{int(qty_kg)} kg" if qty_kg >= 1 else f"{qty_kg:.1f} kg"
-
-        events = conn.execute(
-            "SELECT * FROM custody_events WHERE batch_id = ? ORDER BY id ASC",
-            (batch_id,),
-        ).fetchall()
-
-        # Stage lot prices exactly as recorded (integer paise; RULES.md §2). No fallbacks or invented
-        # markups: a stage that hasn't happened yet has no price, and margins can be negative.
-        farm_paise = int(events[0]["price_paise"]) if events and events[0]["price_paise"] else None
-        if farm_paise is None:
-            meta_price = origin_meta_value(raw_farm, "price")
-            if meta_price is not None:
-                farm_paise = int(round(meta_price * 100))
-        transit_paise = storage_paise = sold_paise = None
-        for ev in events:
-            amt = int(ev["price_paise"] or 0)
-            if amt <= 0:
-                continue
-            if ev["state"] == "IN_TRANSIT":
-                transit_paise = amt
-            elif ev["state"] in ("IN_STORAGE", "AT_RETAIL"):
-                storage_paise = amt
-            elif ev["state"] == "SOLD":
-                sold_paise = amt
-
-        def per_kg(lot_paise):
-            """Rate in ₹/kg for display (money stays in paise until formatting)."""
-            return None if lot_paise is None or qty_kg <= 0 else round(lot_paise / qty_kg / 100.0, 2)
-
-        def fmt_rate(rate):
-            return None if rate is None else f"₹{rate:.2f} / kg"
-
-        def lot_label(lot_paise):
-            return None if lot_paise is None else f"Lot: ₹{lot_paise // 100:,}"
-
-        farm_rate, transit_rate = per_kg(farm_paise), per_kg(transit_paise)
-        storage_rate, retail_rate = per_kg(storage_paise), per_kg(sold_paise)
-
-        def share(part_paise):
-            if part_paise is None or not sold_paise:
-                return None
-            return round(part_paise * 100.0 / sold_paise, 1)
-
-        price_trail = {
-            "farmerRate": farm_rate,
-            "logisticsRate": transit_rate,
-            "darkstoreRate": storage_rate,
-            "retailRate": retail_rate,
-            # Shares of the final consumer price; None until the batch is sold
-            "farmerSharePct": share(farm_paise),
-            "logisticsSharePct": share(transit_paise - farm_paise) if transit_paise and farm_paise else None,
-            "darkstoreSharePct": share(storage_paise - transit_paise) if storage_paise and transit_paise else None,
-            "retailSharePct": share(sold_paise - storage_paise) if sold_paise and storage_paise else None,
-            "packKg": int(qty_kg),          # sales are recorded per lot
-            "batchQtyKg": int(qty_kg),
-        }
-
-        steps = []
-        step_num = 1
-
-        reg_time = format_local_timestamp(batch_row["created_at"])
-        steps.append({
-            "step": step_num,
-            "name": "Farm Registration",
-            "status": "Completed",
-            "timestamp": reg_time,
-            "location": clean_farm,
-            "holder": batch_row["farmer_name"],
-            "pricePaise": farm_paise or 0,
-            "unitRateInr": farm_rate,
-            "rateFormatted": fmt_rate(farm_rate),
-            "stageDetail": f"Farm-Gate Base ({int(qty_kg)} kg Lot)",
-        })
-        step_num += 1
-
-        latest_state = "REGISTERED"
-        latest_holder = batch_row["farmer_name"]
-
-        for ev in events:
-            st = ev["state"]
-            t_str = format_local_timestamp(ev["occurred_at"])
-            latest_state = st
-            if ev["to_holder"]:
-                latest_holder = ev["to_holder"]
-
-            if st == "REGISTERED":
-                continue
-            elif st in ("CONFIRMED", "ACCEPTED", "READY_FOR_PICKUP"):
-                steps.append({
-                    "step": step_num,
-                    "name": "Procurement Confirmed",
-                    "status": "Ready for Pickup",
-                    "timestamp": t_str,
-                    "location": f"Farm gate pickup with {ev['to_holder']}",
-                    "holder": ev["to_holder"],
-                    "pricePaise": ev["price_paise"],
-                    "unitRateInr": per_kg(ev["price_paise"] or None),
-                    "rateFormatted": fmt_rate(per_kg(ev["price_paise"] or None)),
-                    "stageDetail": "Procurement Handoff",
-                })
-                step_num += 1
-            elif st == "IN_TRANSIT":
-                steps.append({
-                    "step": step_num,
-                    "name": "Transport Dispatch",
-                    "status": "In Transit",
-                    "timestamp": t_str,
-                    "location": f"In Transit with {ev['to_holder']}",
-                    "holder": ev["to_holder"],
-                    "pricePaise": ev["price_paise"],
-                    "unitRateInr": per_kg(ev["price_paise"] or None),
-                    "rateFormatted": fmt_rate(per_kg(ev["price_paise"] or None)),
-                    "stageDetail": f"Bulk Reefer Fleet ({lot_label(ev['price_paise'] or None)})" if ev["price_paise"] else "Reefer Highway Transit",
-                })
-                step_num += 1
-            elif st == "IN_STORAGE":
-                steps.append({
-                    "step": step_num,
-                    "name": "Dark Store Intake (GRN)",
-                    "status": "In Storage",
-                    "timestamp": t_str,
-                    "location": f"{ev['to_holder']} (Cold Storage Bay)",
-                    "holder": ev["to_holder"],
-                    "pricePaise": ev["price_paise"],
-                    "unitRateInr": per_kg(ev["price_paise"] or None),
-                    "rateFormatted": fmt_rate(per_kg(ev["price_paise"] or None)),
-                    "stageDetail": f"Cold Hub Intake ({lot_label(ev['price_paise'] or None)})" if ev["price_paise"] else "Cold Hub Storage",
-                })
-                step_num += 1
-            elif st == "AT_RETAIL":
-                steps.append({
-                    "step": step_num,
-                    "name": "Retail Distribution",
-                    "status": "At Retail",
-                    "timestamp": t_str,
-                    "location": f"{ev['to_holder']}",
-                    "holder": ev["to_holder"],
-                    "pricePaise": ev["price_paise"],
-                    "unitRateInr": per_kg(ev["price_paise"] or None),
-                    "rateFormatted": fmt_rate(per_kg(ev["price_paise"] or None)),
-                    "stageDetail": f"Retail Merchandising ({lot_label(ev['price_paise'] or None)})" if ev["price_paise"] else "Retail Merchandising",
-                })
-                step_num += 1
-            elif st == "SOLD":
-                steps.append({
-                    "step": step_num,
-                    "name": "Consumer Doorstep Delivery",
-                    "status": "Delivered",
-                    "timestamp": t_str,
-                    "location": "Consumer Doorstep",
-                    "holder": ev["to_holder"],
-                    "pricePaise": ev["price_paise"],
-                    "unitRateInr": per_kg(ev["price_paise"] or None),
-                    "rateFormatted": fmt_rate(per_kg(ev["price_paise"] or None)),
-                    "stageDetail": f"Final Delivery ({int(qty_kg)} kg, {lot_label(ev['price_paise'] or None)})" if ev["price_paise"] else f"Final Delivery ({int(qty_kg)} kg)",
-                })
-                step_num += 1
-
-        if len(steps) > 1:
-            current_location = steps[-1]["location"]
-        else:
-            current_location = clean_farm
-
-        condition_log = []
-        try:
-            raw_conditions = chain.get_condition_records(batch_id)
-            for c in raw_conditions:
-                condition_log.append({
-                    "tempC": c["tempDeciC"] / 10.0,
-                    "humidityPct": c["humidityPct"],
-                    "breach": c["breach"],
-                })
-        except Exception as e:
-            # Fall back to the SQLite readings below; the chain may be unreachable.
-            logger.warning("Condition records for %s unavailable from chain: %s", batch_id, e)
-
-        # If on-chain records are fewer than SQLite records, merge with SQLite readings
-        readings = conn.execute(
-            "SELECT * FROM readings WHERE batch_id = ? ORDER BY id ASC",
-            (batch_id,),
-        ).fetchall()
-        if len(condition_log) < len(readings):
-            condition_log = [
-                {
-                    "tempC": float(r["temp_c"]),
-                    "humidityPct": float(r["humidity_pct"]),
-                    "breach": (r["verdict"] in ("BREACH", "BREACH_MINED_ON_CHAIN") or "BREACH" in (r["verdict"] or "")),
-                    "quarantined": (r["verdict"] == "QUARANTINED"),
-                    "txHash": r["tx_hash"],
-                }
-                for r in readings
-            ]
-
-        custody_history = []
-        for ev in events:
-            custody_history.append({
-                "fromHolder": ev["from_holder"],
-                "toHolder": ev["to_holder"],
-                "state": ev["state"],
-                "pricePaise": ev["price_paise"],
-                "priceRupees": ev["price_paise"] // 100,
-                "txHash": ev["tx_hash"],
-                "occurredAt": format_local_timestamp(ev["occurred_at"], "%Y-%m-%d %H:%M:%S"),
-            })
-
-        # Compute dynamic Quality & Freshness score (inspired by ADOS consensus & telemetry health)
-        breach_count = sum(1 for c in condition_log if c.get("breach", False))
-        total_conditions = len(condition_log)
-        if total_conditions == 0:
-            quality_score = 98.0
-            freshness_pct = 98
-            quality_grade = "A+"
-        else:
-            breach_penalty = min(60.0, (breach_count / total_conditions) * 100.0)
-            quality_score = max(35.0, round(99.0 - breach_penalty, 1))
-            freshness_pct = int(quality_score)
-            if quality_score >= 90:
-                quality_grade = "A+"
-            elif quality_score >= 80:
-                quality_grade = "A"
-            elif quality_score >= 65:
-                quality_grade = "B"
-            else:
-                quality_grade = "C (Degraded)"
-
-        return {
-            "batchId": batch_row["batch_id"],
-            "product": batch_row["crop_name"],
-            "quantity": qty_str,
-            "harvestDate": batch_row["harvest_date"],
-            "currentLocation": current_location,
-            "currentHolder": latest_holder,
-            "currentState": latest_state,
-            "farmDetails": f"{clean_farm}, {batch_row['farmer_name']}",
-            "steps": steps,
-            "conditionLog": condition_log,
-            "custodyHistory": custody_history,
-            "qualityScore": quality_score,
-            "freshnessPct": freshness_pct,
-            "qualityGrade": quality_grade,
-            "priceTrail": price_trail,
-        }
-    finally:
-        conn.close()
-
-
-@router.post("/batches/{batch_id}/reviews")
-def create_batch_review(batch_id: str, payload: ReviewCreateRequest):
-    """Submits a consumer quality/freshness review for a batch with custody state SOLD."""
-    if not (1 <= payload.rating <= 5):
-        raise HTTPException(status_code=400, detail="Rating must be an integer between 1 and 5.")
-
-    conn = get_connection()
-    try:
-        batch_row = conn.execute("SELECT * FROM batches WHERE batch_id = ?", (batch_id,)).fetchone()
-        if not batch_row:
-            raise HTTPException(status_code=404, detail=f"Batch {batch_id} not found")
-
-        last_custody = conn.execute(
-            "SELECT state FROM custody_events WHERE batch_id = ? ORDER BY id DESC LIMIT 1",
-            (batch_id,)
-        ).fetchone()
-
-        if not last_custody or last_custody["state"] != "SOLD":
-            current_state = last_custody["state"] if last_custody else "UNREGISTERED"
-            raise HTTPException(
-                status_code=400,
-                detail=f"Only batches with custody state 'SOLD' can receive verified reviews. Current state: '{current_state}'."
             )
+            for r in rows
+        ]
+    finally:
+        conn.close()
 
+
+@router.get("/batches/{batch_id}/documents", response_model=List[BatchDocumentResponse])
+@router.get("/api/batches/{batch_id}/documents", response_model=List[BatchDocumentResponse])
+async def get_batch_documents(batch_id: str):
+    return await run_db(_get_docs_sync, batch_id)
+
+
+def _create_review_sync(batch_id: str, payload: ReviewCreateRequest):
+    conn = get_connection()
+    try:
+        b = conn.execute("SELECT current_state FROM batches WHERE batch_id = ?", (batch_id,)).fetchone()
+        if not b:
+            raise LookupError(f"Batch {batch_id} not found")
+        if b["current_state"] != "SOLD":
+            raise ValueError(f"Only SOLD batches can receive verified reviews (current: {b['current_state']})")
         now_str = datetime.now(timezone.utc).isoformat()
         conn.execute(
             """
             INSERT INTO batch_reviews (batch_id, rating, comment, freshness_score, reviewer_address, created_at)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (batch_id, payload.rating, payload.comment, payload.freshness_score, payload.reviewer_address, now_str)
+            (batch_id, payload.rating, payload.comment, payload.freshness_score, payload.reviewer_address, now_str),
         )
         conn.commit()
+        rows = conn.execute("SELECT rating, freshness_score FROM batch_reviews WHERE batch_id = ?", (batch_id,)).fetchall()
+        tot = len(rows)
+        avg_r = round(sum(r["rating"] for r in rows) / tot, 1) if tot else payload.rating
+        return {"success": True, "batch_id": batch_id, "average_rating": avg_r, "total_reviews": tot}
+    finally:
+        conn.close()
 
+
+@router.post("/batches/{batch_id}/reviews")
+@router.post("/api/batches/{batch_id}/reviews")
+async def create_batch_review(batch_id: str, payload: ReviewCreateRequest):
+    try:
+        return await run_db(_create_review_sync, batch_id, payload)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+def _get_reviews_sync(batch_id: str):
+    conn = get_connection()
+    try:
         rows = conn.execute(
-            "SELECT rating, freshness_score FROM batch_reviews WHERE batch_id = ?",
-            (batch_id,)
+            "SELECT id, batch_id, rating, comment, freshness_score, reviewer_address, created_at FROM batch_reviews WHERE batch_id = ? ORDER BY id DESC",
+            (batch_id,),
         ).fetchall()
-        total_rev = len(rows)
-        avg_rating = round(sum(r["rating"] for r in rows) / total_rev, 1) if total_rev else payload.rating
-        fresh_vals = [r["freshness_score"] for r in rows if r["freshness_score"] is not None]
-        avg_freshness = round(sum(fresh_vals) / len(fresh_vals), 1) if fresh_vals else None
-
-        return {
-            "success": True,
-            "batch_id": batch_id,
-            "rating": payload.rating,
-            "comment": payload.comment,
-            "freshness_score": payload.freshness_score,
-            "reviewer_address": payload.reviewer_address,
-            "average_rating": avg_rating,
-            "average_freshness": avg_freshness,
-            "total_reviews": total_rev,
-        }
+        reviews = [dict(r) for r in rows]
+        tot = len(reviews)
+        avg_r = round(sum(r["rating"] for r in reviews) / tot, 1) if tot else None
+        return {"batch_id": batch_id, "average_rating": avg_r, "total_reviews": tot, "reviews": reviews}
     finally:
         conn.close()
 
 
 @router.get("/batches/{batch_id}/reviews")
-def get_batch_reviews(batch_id: str):
-    """Retrieves all verified customer reviews and aggregate rating for a batch."""
-    conn = get_connection()
-    try:
-        rows = conn.execute(
-            "SELECT id, batch_id, rating, comment, freshness_score, reviewer_address, created_at FROM batch_reviews WHERE batch_id = ? ORDER BY id DESC",
-            (batch_id,)
-        ).fetchall()
-
-        # created_at as unambiguous UTC ISO so the browser renders the local date correctly
-        reviews = [{**dict(r), "created_at": iso_utc(r["created_at"])} for r in rows]
-        total_rev = len(reviews)
-        avg_rating = round(sum(r["rating"] for r in reviews) / total_rev, 1) if total_rev else None  # no reviews -> no average
-        fresh_vals = [r["freshness_score"] for r in reviews if r["freshness_score"] is not None]
-        avg_freshness = round(sum(fresh_vals) / len(fresh_vals), 1) if fresh_vals else None
-
-        return {
-            "batch_id": batch_id,
-            "average_rating": avg_rating,
-            "average_freshness": avg_freshness,
-            "total_reviews": total_rev,
-            "reviews": reviews,
-        }
-    finally:
-        conn.close()
-
-
+@router.get("/api/batches/{batch_id}/reviews")
+async def get_batch_reviews(batch_id: str):
+    return await run_db(_get_reviews_sync, batch_id)

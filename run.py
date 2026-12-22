@@ -192,7 +192,6 @@ def main():
     parser = argparse.ArgumentParser(description="AgriChain Full-Stack Runner")
     parser.add_argument("--no-browser", action="store_true", help="Do not open web browser automatically")
     parser.add_argument("--no-seed", action="store_true", help="Skip demo dataset seeding on startup")
-    parser.add_argument("--simulator", action="store_true", help="Also launch IoT hardware telemetry simulator")
     parser.add_argument("--kill-ports", action="store_true", help="Force-kill any processes occupying ports 8545, 8000, 3000")
     args = parser.parse_args()
 
@@ -337,19 +336,6 @@ def main():
     else:
         print(f"   {Colors.YELLOW}⏳ Frontend warming up... (Check logs/frontend.log){Colors.RESET}")
 
-    # Optional simulator
-    if args.simulator:
-        print(f"\n6. {Colors.CYAN}Launching IoT Telemetry Simulator in background...{Colors.RESET}")
-        sim_log = open(LOGS_DIR / "simulator.log", "w", encoding="utf-8")  # killscore: ignore[composed] -- stays open for the child process's lifetime
-        sim_kwargs = {"cwd": str(ROOT_DIR), "stdout": sim_log, "stderr": sim_log, "env": CHILD_ENV}
-        if sys.platform != "win32":
-            sim_kwargs["preexec_fn"] = os.setsid
-        else:
-            sim_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # killscore: ignore[api-resolution] -- Windows-only branch
-        proc_sim = subprocess.Popen([python_bin, str(ROOT_DIR / "hardware" / "simulate_esp32.py"), "--mode", "demo"], **sim_kwargs)
-        processes["IoT Simulator"] = proc_sim
-        print(f"   {Colors.GREEN}✔ IoT Telemetry streaming to /telemetry{Colors.RESET}")
-
     # =========================================================================
     # Ready Dashboard & Summary
     # =========================================================================
@@ -362,13 +348,12 @@ def main():
    • ⚡ REST API & AI Gate    : {Colors.CYAN}http://localhost:8000{Colors.RESET} (Docs: {Colors.DIM}http://localhost:8000/docs{Colors.RESET})
    • ⛓️  Hardhat Local Node    : {Colors.CYAN}http://127.0.0.1:8545{Colors.RESET} (Chain ID: 31337)
 
-   {Colors.BOLD}Role Portals (Accessible via Top Navigation or Role Switcher):{Colors.RESET}
-   • 🌾 {Colors.BOLD}Farmer Portal{Colors.RESET}        : http://localhost:3000  (Produce batch registration & AI trust)
-   • 🚚 {Colors.BOLD}Logistics Partner{Colors.RESET}    : http://localhost:3000  (Cold-chain telematics & dispatch)
-   • 🏬 {Colors.BOLD}Dark Store GRN{Colors.RESET}       : http://localhost:3000  (AI Trust inbound receiving gate)
-   • 🛒 {Colors.BOLD}Consumer Provenance{Colors.RESET} : http://localhost:3000  (QR journey lookup & price trail)
-   • 🛡️  {Colors.BOLD}Master Admin{Colors.RESET}        : http://localhost:3000  (Circuit breaker & IsoLog audit)
-   • 👁️  {Colors.BOLD}Omniscient God Mode{Colors.RESET} : http://localhost:3000  (Full supply chain showcase)
+   {Colors.BOLD}Role Portals (Accessible via Top Navigation):{Colors.RESET}
+   • 🌾 {Colors.BOLD}Farmer{Colors.RESET}              : http://localhost:3000
+   • 🚚 {Colors.BOLD}Logistics Manager{Colors.RESET}   : http://localhost:3000
+   • 🏬 {Colors.BOLD}Dark Store Manager{Colors.RESET}  : http://localhost:3000
+   • 🛒 {Colors.BOLD}Consumer{Colors.RESET}            : http://localhost:3000
+   • 🛡️  {Colors.BOLD}Admin{Colors.RESET}               : http://localhost:3000
 
    {Colors.BOLD}Interactive Controls:{Colors.RESET}
    • Press {Colors.RED}{Colors.BOLD}[Ctrl+C]{Colors.RESET} to stop all services cleanly.

@@ -55,11 +55,6 @@ import { AdminBottomNav } from './components/AdminBottomNav';
 
 // Web3 Wallet
 import { WalletProvider, WalletConnect } from './components/WalletConnect';
-
-// Showcase & Demo Lab
-import { ShowcaseDrawer } from './components/ShowcaseDrawer';
-import { PresenterWalkthroughBanner } from './components/PresenterWalkthroughBanner';
-import { GodModeHub } from './components/GodModeHub';
 import { LoginModal } from './components/LoginModal';
 import { SplashScreen } from './components/SplashScreen';
 import { storageGet, storageRemove, storageSet } from './utils/storage';
@@ -149,16 +144,6 @@ export default function App() {
   // Role Portal State: 'farmer', 'logistics', 'darkstore', 'consumer', or 'admin'
   const [activeRole, setActiveRole] = useState(initialUrlState.role);
   const [adminTab, setAdminTab] = useState(initialUrlState.adminTab);
-  const [isShowcaseDrawerOpen, setIsShowcaseDrawerOpen] = useState(false);
-  const [isGodMode, setIsGodMode] = useState(false);
-  const [godModeInitialBatchId, setGodModeInitialBatchId] = useState(null);
-  const [godModeInitialStep, setGodModeInitialStep] = useState(1);
-
-  const handleLaunchGodMode = (batchId = null, step = 1) => {
-    if (batchId) setGodModeInitialBatchId(batchId);
-    setGodModeInitialStep(step);
-    setIsGodMode(true);
-  };
 
   // Tab state for Farmer portal
   const [farmerTab, setFarmerTab] = useState(initialUrlState.farmerTab);
@@ -423,11 +408,11 @@ export default function App() {
   };
 
   const ROLE_NAMES = {
-    farmer: 'Rahul Patil (Farmer)',
-    logistics: 'Safexpress Logistics',
-    darkstore: 'Pune Fresh DarkStore Hub',
-    consumer: 'Priya Sharma',
-    admin: 'System Administrator',
+    farmer: 'Farmer',
+    logistics: 'Logistics Manager',
+    darkstore: 'Dark Store Manager',
+    consumer: 'Consumer',
+    admin: 'Admin',
   };
 
   const { count: unreadNotifsCount } = useNotificationCount(activeRole);
@@ -483,11 +468,11 @@ export default function App() {
             <div className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-[#354424] animate-pulse" />
               <span className="text-xs font-black text-[#2D2620] uppercase tracking-wider hidden sm:inline">
-                {activeRole === 'logistics' && 'SafeXpress Logistics'}
-                {activeRole === 'farmer' && 'Farmer Portal'}
-                {activeRole === 'darkstore' && 'Dark Store Hub'}
-                {activeRole === 'consumer' && 'Consumer Marketplace'}
-                {activeRole === 'admin' && 'Master Governance'}
+                {activeRole === 'logistics' && 'Logistics Manager'}
+                {activeRole === 'farmer' && 'Farmer'}
+                {activeRole === 'darkstore' && 'Dark Store Manager'}
+                {activeRole === 'consumer' && 'Consumer'}
+                {activeRole === 'admin' && 'Admin'}
               </span>
             </div>
           </div>
@@ -577,35 +562,6 @@ export default function App() {
             />
           </div>
         </header>
-
-        {/* Presenter Guided Walkthrough Banner or Omniscient God Mode Guided Tour */}
-        {isGodMode ? (
-          <GodModeHub
-            activeRole={activeRole}
-            currentRoleTab={
-              activeRole === 'farmer' ? farmerTab :
-              activeRole === 'logistics' ? logisticTab :
-              activeRole === 'darkstore' ? darkStoreTab :
-              activeRole === 'consumer' ? consumerTab : 'dashboard'
-            }
-            initialBatchId={godModeInitialBatchId}
-            initialStep={godModeInitialStep}
-            onExit={() => {
-              setIsGodMode(false);
-              setGodModeInitialBatchId(null);
-            }}
-            onNavigateRoleAndTab={(role, tab, batchId) => {
-              handleNavigateRoleAndTab(role, tab, batchId);
-            }}
-          />
-        ) : (
-          <PresenterWalkthroughBanner 
-            currentRole={activeRole} 
-            onNavigateRoleAndTab={handleNavigateRoleAndTab}
-            onOpenShowcaseLab={() => setIsShowcaseDrawerOpen(true)}
-            onOpenGodMode={() => handleLaunchGodMode(null, 1)}
-          />
-        )}
 
       {/* ========================================== */}
       {/* 1. LOGISTICS PARTNER PORTAL VIEW          */}
@@ -1042,17 +998,7 @@ export default function App() {
         currentRole={activeRole}
       />
 
-      {/* Showcase & Demo Drawer */}
-      <ShowcaseDrawer 
-        isOpenExternal={isShowcaseDrawerOpen}
-        setIsOpenExternal={setIsShowcaseDrawerOpen}
-        onNavigateRoleAndTab={handleNavigateRoleAndTab}
-        onLaunchGodMode={(batchId, step = 1) => {
-          handleLaunchGodMode(batchId, step);
-        }}
-      />
-
-      {/* Full-Screen 5.5s Animated Splash Screen with Fading Logo */}
+      {/* Splash Screen */}
       {showSplash && (
         <SplashScreen 
           role={splashRole} 

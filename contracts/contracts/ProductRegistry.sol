@@ -9,6 +9,8 @@ contract ProductRegistry is AccessControlRoles, Pausable {
         string cropName;
         string originFarm;
         uint256 harvestDate;
+        uint256 quantityKg;
+        uint256 basePricePaise;
         address farmer;
         bool exists;
     }
@@ -22,7 +24,13 @@ contract ProductRegistry is AccessControlRoles, Pausable {
     mapping(bytes32 => Batch) public batches;
     mapping(bytes32 => DocumentRecord[]) internal _batchDocuments;
 
-    event BatchRegistered(bytes32 indexed batchId, string cropName, address indexed farmer);
+    event BatchRegistered(
+        bytes32 indexed batchId,
+        string cropName,
+        uint256 quantityKg,
+        uint256 basePricePaise,
+        address indexed farmer
+    );
     event BatchDocumentAnchored(bytes32 indexed batchId, string docType, string ipfsCid);
 
     modifier onlyFarmerOrAdmin() {
@@ -40,9 +48,34 @@ contract ProductRegistry is AccessControlRoles, Pausable {
         uint256 harvestDate,
         address farmer
     ) external onlyFarmerOrAdmin whenNotPaused {
+        _register(batchId, cropName, originFarm, harvestDate, 0, 0, farmer);
+    }
+
+    function registerBatchWithDetails(
+        bytes32 batchId,
+        string calldata cropName,
+        string calldata originFarm,
+        uint256 harvestDate,
+        uint256 quantityKg,
+        uint256 basePricePaise,
+        address farmer
+    ) external onlyFarmerOrAdmin whenNotPaused {
+        _register(batchId, cropName, originFarm, harvestDate, quantityKg, basePricePaise, farmer);
+    }
+
+    function _register(
+        bytes32 batchId,
+        string calldata cropName,
+        string calldata originFarm,
+        uint256 harvestDate,
+        uint256 quantityKg,
+        uint256 basePricePaise,
+        address farmer
+    ) internal {
         require(!batches[batchId].exists, "ProductRegistry: batch already exists");
-        batches[batchId] = Batch(cropName, originFarm, harvestDate, farmer, true);
-        emit BatchRegistered(batchId, cropName, farmer);
+        require(farmer != address(0), "ProductRegistry: zero farmer address");
+        batches[batchId] = Batch(cropName, originFarm, harvestDate, quantityKg, basePricePaise, farmer, true);
+        emit BatchRegistered(batchId, cropName, quantityKg, basePricePaise, farmer);
     }
 
     function setBatchDocument(
@@ -76,6 +109,19 @@ contract ProductRegistry is AccessControlRoles, Pausable {
     ) {
         Batch storage b = batches[batchId];
         return (b.cropName, b.originFarm, b.harvestDate, b.farmer, b.exists);
+    }
+
+    function getBatchDetails(bytes32 batchId) external view returns (
+        string memory cropName,
+        string memory originFarm,
+        uint256 harvestDate,
+        uint256 quantityKg,
+        uint256 basePricePaise,
+        address farmer,
+        bool exists
+    ) {
+        Batch storage b = batches[batchId];
+        return (b.cropName, b.originFarm, b.harvestDate, b.quantityKg, b.basePricePaise, b.farmer, b.exists);
     }
 
     function batchExists(bytes32 batchId) external view returns (bool) {

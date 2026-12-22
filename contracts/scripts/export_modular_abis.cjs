@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const contracts = ["ProductRegistry", "CustodyTransfer", "ColdChainMonitor", "PolicyConfig"];
+const contracts = ["INRWalletLedger", "ProductRegistry", "CustodyTransfer", "ColdChainMonitor", "PolicyConfig"];
 const artifactsDir = path.join(__dirname, "..", "artifacts", "contracts");
 const outDir = path.join(__dirname, "..", "..", "backend", "modular-abis");
 

@@ -23,7 +23,7 @@ async function main() {
   const registryDeployReceipt = await productRegistry.deploymentTransaction().wait();
 
   const CustodyTransfer = await ethers.getContractFactory("CustodyTransfer");
-  const custodyTransfer = await CustodyTransfer.deploy();
+  const custodyTransfer = await CustodyTransfer.deploy(ethers.ZeroAddress);
   await custodyTransfer.waitForDeployment();
   const custodyDeployReceipt = await custodyTransfer.deploymentTransaction().wait();
 
