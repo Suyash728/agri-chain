@@ -293,9 +293,9 @@ def main():
     proc_backend = subprocess.Popen(backend_cmd, **popen_kwargs_backend)
     processes["FastAPI Backend"] = proc_backend
 
-    backend_ready = wait_for_http("http://127.0.0.1:8000/docs", timeout=15.0)
+    backend_ready = wait_for_http("http://127.0.0.1:8000/docs", timeout=45.0)
     if not backend_ready:
-        print(f"{Colors.RED}❌ Failed to start FastAPI backend within 15s. Check logs/backend.log{Colors.RESET}")
+        print(f"{Colors.RED}❌ Failed to start FastAPI backend within 45s. Check logs/backend.log{Colors.RESET}")
         cleanup_all()
         sys.exit(1)
     print(f"   {Colors.GREEN}✔ FastAPI & AI Trust Layer online (http://localhost:8000){Colors.RESET}")
