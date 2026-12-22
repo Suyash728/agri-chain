@@ -64,7 +64,7 @@ export default function App() {
         logisticTab: 'overview',
         darkStoreTab: 'dashboard',
         consumerTab: 'home',
-        adminTab: 'all'
+        adminTab: 'explorer'
       };
     }
     try {
@@ -128,6 +128,12 @@ export default function App() {
         return tab === 'profile' ? 'profile' : 'home';
       };
 
+      const normalizeAdminTab = (tab) => {
+        if (['contracts', 'circuit-breakers', 'roles'].includes(tab)) return 'contracts';
+        if (['seed-reset', 'maintenance'].includes(tab)) return 'seed-reset';
+        return ['explorer', 'contracts', 'seed-reset'].includes(tab) ? tab : 'explorer';
+      };
+
       const getSavedTab = (r, defaultTab) => {
         if (r === 'consumer' && isConsumerTraceRoute) {
           return 'journey';
@@ -137,6 +143,7 @@ export default function App() {
           if (r === 'logistics') return normalizeLogisticsTab(urlTab);
           if (r === 'darkstore') return normalizeDarkStoreTab(urlTab);
           if (r === 'consumer') return normalizeConsumerTab(urlTab);
+          if (r === 'admin') return normalizeAdminTab(urlTab);
           return urlTab;
         }
         const s = storageGet(`agrichain_${r}_tab`);
@@ -145,6 +152,7 @@ export default function App() {
           if (r === 'logistics') return normalizeLogisticsTab(s);
           if (r === 'darkstore') return normalizeDarkStoreTab(s);
           if (r === 'consumer') return normalizeConsumerTab(s);
+          if (r === 'admin') return normalizeAdminTab(s);
           return s;
         }
         if (r === 'logistics') {
@@ -158,7 +166,7 @@ export default function App() {
       const logisticTab = getSavedTab('logistics', 'overview');
       const darkStoreTab = getSavedTab('darkstore', 'dashboard');
       const consumerTab = getSavedTab('consumer', urlBatch ? 'journey' : 'home');
-      const adminTab = getSavedTab('admin', 'all');
+      const adminTab = getSavedTab('admin', 'explorer');
 
       let currentTab = farmerTab;
       if (role === 'logistics') currentTab = logisticTab;
@@ -185,7 +193,7 @@ export default function App() {
         logisticTab: 'overview',
         darkStoreTab: 'dashboard',
         consumerTab: 'home',
-        adminTab: 'all'
+        adminTab: 'explorer'
       };
     }
   };
@@ -1077,7 +1085,7 @@ export default function App() {
             onSelectTab={handleSelectAdminTab}
             onLogout={handleLogout}
           />
-          <AdminPortalView currentTab={adminTab} />
+          <AdminPortalView currentTab={adminTab} onSelectTab={handleSelectAdminTab} />
           <AdminBottomNav 
             currentTab={adminTab}
             onSelectTab={handleSelectAdminTab}

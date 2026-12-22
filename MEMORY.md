@@ -6,6 +6,11 @@ Dated record of what changed and **why**, newest first. It is not a specificatio
 
 ---
 
+## 2026-12-22 — Stage 5: Admin Portal Rebuild & Full Capstone V2 Verification (branch `overhaul/capstone-v2` -> `main`)
+- **Clean-slate 3-page Admin portal:** Rebuilt `AdminPortalView.jsx`, `AdminSidebar.jsx`, and `AdminBottomNav.jsx` (and deleted obsolete `CleanSlateModal.jsx` + final fictional placeholder `"Kavita Deshmukh"` in `LoginModal.jsx`) into `Blockchain Explorer`, `Contracts & Visualizer`, and `Seed & Full Reset`.
+- **Live Explorer & Contract Visualizer:** Queries `/api/admin/blockchain` and `/api/admin/contracts` for mined blocks, gas metrics, decoded Solidity events (`BatchRegistered`, `CustodyInitialized`, `CustodyTransferred`, `TransactionSettled`, `SpoilageLogged`), 5-role INR wallet balances with funding controls, pause/unpause circuit breakers, custody state-machine counters, and live on-chain sample seeding (`/api/admin/seed`). Auto-expands up to the 3 newest blocks containing transactions.
+- **Verification:** `npm run build` (1.99s), Stage 5 + Full 5-Role Cross-Portal E2E Playwright audit (`[E2E 1/5 FARMER OK]` -> `[E2E 5/5 ADMIN EXPLORER OK]`, `/admin/*` latency 1.34ms–159.79ms, zero console/HTTP errors), Hardhat (`27/27`, 686ms), Pytest (`2/2`, 5.61s).
+
 ## 2026-12-22 — Stage 4: Consumer Portal Overhaul (branch `overhaul/capstone-v2`)
 - **Consolidated marketplace & removed duplicate views:** Deleted 18 overlapping/redundant Consumer files (`ProductsView.jsx`, `ScanProductView.jsx`, `ProductJourneyView.jsx`, `BlockchainVerificationView.jsx`, `AddressModal.jsx`, `CartView.jsx`, `OrdersView.jsx`, etc.), removed `"Priya Sharma"` and the multi-address switcher, and standardized on 4 clean tabs (`Home`, `Origin & QR Trace`, `Transactions`, `Profile`).
 - **Home & Checkout:** Built `HomeView.jsx` combining retail marketplace search/category filtering, Farmer share `%`, spoilage discount comparisons, INR cart/instant checkout (`POST /consumer/checkout`), and post-delivery spoilage remark submission (`reporter_role: "consumer"`).

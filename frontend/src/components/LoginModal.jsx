@@ -390,7 +390,7 @@ export const LoginModal = ({
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. Kavita Deshmukh"
+                  placeholder="e.g. Farmer"
                   value={regName}
                   onChange={(e) => setRegName(e.target.value)}
                   className="w-full text-xs font-medium p-3 rounded-xl bg-white border border-[#E6E1D5] text-[#2D2620] focus:outline-none focus:border-[#354424] shadow-2xs"

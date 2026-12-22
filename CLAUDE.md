@@ -33,16 +33,14 @@ A farm-to-fork traceability platform for perishable produce in India. It targets
         ▼
 [ FastAPI backend :8000 ] ── access policy (backend/settings.py) ── Supabase PostgreSQL / SQLite
         │
-        ├─► AI trust layer (trust-layer/): range → plausibility → 11-D features → Isolation Forest
-        │        → replay/integrity → verdict          (persist-before-validate: readings row first)
+        ├─► Rule-based sensor sanity & hash verification (telemetry router)
         │
         ├─► VALID / BREACH ─► web3.py relayer ─► contracts (Hardhat :8545 / Polygon Amoy)
-        │                       ProductRegistry · CustodyTransfer · ColdChainMonitor · PolicyConfig
-        ├─► ANOMALOUS ─► IsoLog SHA-256 hash-chained quarantine log
-        └─► device_telemetry (shocks, tamper, GPS, VOC per linked batch)
+        │                       INRWalletLedger · ProductRegistry · CustodyTransfer · ColdChainMonitor · PolicyConfig
+        └─► device_telemetry (shocks, tamper, GPS, VOC per linked physical ESP32 node)
         │
         ▼
-[ React 18 + Vite + Tailwind :3000 ]  Farmer · Logistics · Dark Store · Consumer · Admin · God Mode
+[ React 18 + Vite + Tailwind :3000 ]  Farmer · Logistics Manager · Dark Store Manager · Consumer · Admin
 ```
 
 ### Repository map
@@ -54,7 +52,7 @@ A farm-to-fork traceability platform for perishable produce in India. It targets
 | `hardware/simulate_esp32.py`, `simulator/simulate.py` | Simulators. Both support `--virtual`. |
 | `backend/` | FastAPI app, routers, Web3 relayer, IPFS, dual storage, IoT linking, access policy. |
 | `trust-layer/` | Validation pipeline, Isolation Forest, simulator and evaluation (147 tests). |
-| `contracts/` | Solidity contracts, Hardhat tests (22), gas benchmark, deploy script. |
+| `contracts/` | Solidity 0.8.28 modular contracts, Hardhat tests (27), gas benchmark, deploy script. |
 | `frontend/` | Multi-role React UI (`frontend/DESIGN.md` is the design system). |
 | `reports/`, `docs/` | Audit report, hardware and academic documentation. |
 
@@ -169,19 +167,16 @@ Lines over 128 characters are discarded whole (`CMD_REJECTED:TOO_LONG`).
 - **Physical IoT anchor:** `ColdChainMonitor.anchorHardwareBatch` anchors ESP32 SHA-256 `recordHash` and sensor metrics on-chain.
 
 ## 10. Frontend (`frontend/`)
-- **Stack:** React 18 + Vite + Tailwind + `lucide-react` + `ethers` v6. Role portals sit under `Farmer/`, `Logistic_Partner/`, `Dark_Store/` and `Consumer/`; `components/` holds Admin, God Mode, wallet and the IoT picker.
+- **Stack:** React 18 + Vite + Tailwind + `lucide-react` + `ethers` v6. Single-entity role portals sit under `Farmer/`, `Logistic_Partner/`, `Dark_Store/`, and `Consumer/`; `components/` holds the 3-page Admin portal (`Blockchain Explorer`, `Contracts & Visualizer`, `Seed & Full Reset`), wallet connector, and shared modals.
+- **No legacy bloat:** `GodModeHub`, `Demo Lab` (`/demo/*`), `Farm Quality and Certification`, `AI Trust & Telemetry` simulators, `Blockchain Verification` (Dark Store), and duplicate Consumer pages were removed during Stages 0–5.
+- **QR deep-linking:** Farmer QR codes encode `/consumer/trace?batch=<batchId>`, handled directly by `App.jsx` -> `ConsumerApp` -> `OriginQRTraceView`.
 - **API base:** `VITE_API_BASE_URL`, falling back to `http://<host>:8000`. Contract addresses come from `src/utils/modular-deployments.json`, or from the `VITE_*_ADDRESS` overrides.
-- **Design rule:** see RULES.md §5. Small self-contained additions are allowed when a feature needs input the existing UI can't capture, e.g. `components/iot/`.
-- **Live-data rule:** never render hard-coded or random values as if they were live data. Use real data or an explicit empty state.
-- **Browser storage:** use `src/utils/storage.js` (`storageGet` / `storageSet` / `storageRemove` / `storageKeys`), never `localStorage` directly. Blocked storage must not break a page.
-- **Static audit:** `cd ~/Projects/killscore && uv run killscore audit ~/Projects/agri-chain [--all]` should stay at 0 high / 0 medium. Fix the finding, or add `# killscore: ignore[check] -- <reason>` only for a deliberate, narrow case.
+- **Live-data rule:** Never render hard-coded or random values as if they were live data. Use real data or explicit empty states.
+- **Browser storage:** use `src/utils/storage.js` (`storageGet` / `storageSet` / `storageRemove` / `storageKeys`), never `localStorage` directly.
 
-## 11. Simulations
-- **God Mode / Demo Lab:** `/demo/*`, hidden in production unless `DEMO_MODE=true`.
-- **`hardware/simulate_esp32.py`:** modes `demo`, `fault`, `tamper`, `spoilage` and `stream`.
-- **`simulator/simulate.py`:** trust-layer fault injection with `--fault`.
-- **`run.py --simulator`.**
-- **Virtual devices:** both scripts accept `--virtual` (§6). Without the flag their behaviour is unchanged.
+## 11. Physical Hardware & Seeding
+- **On-chain seeding (Admin panel):** `POST /api/admin/seed` and `POST /api/admin/reset` execute real Solidity transactions (`ProductRegistry`, `CustodyTransfer`, `INRWalletLedger`) and sync the SQLite WAL projection.
+- **Physical ESP32 (`hardware/test_pentad` + `hardware/monitor_live.py`):** Minimal device registration and batch linking are preserved in Logistics (`Transit & Custody`) for real hardware readings.
 
 ## 12. Hard Rules (full text in [`RULES.md`](RULES.md))
 1. Money is integer paise everywhere. Convert to rupees only when formatting in React.
@@ -250,7 +245,8 @@ Every `.sh` launcher has a `.bat` twin: `run.sh`/`run.bat`, `run_monitor.sh`/`ru
 - **Firmware:** `hardware/test_pentad/src/main.cpp` · `hardware/test_pentad/platformio.ini`
 - **Host and simulators:** `hardware/monitor_live.py` · `hardware/simulate_esp32.py` · `simulator/simulate.py`
 - **Backend:** `backend/main.py` · `backend/settings.py` · `backend/db.py` · `backend/chain.py` · `backend/iot.py` · `backend/common.py`
-- **Routers:** `backend/routers/{telemetry,batches,devices,logistics,darkstore,farmer,consumer,admin,demo,common}.py`
+- **Routers:** `backend/routers/{telemetry,batches,devices,logistics,darkstore,farmer,consumer,admin,common}.py`
+- **Backend tests:** `backend/tests/test_stage0_foundation.py` (`DATABASE_URL= .venv/bin/pytest backend/tests/test_stage0_foundation.py -v`)
 - **Trust layer:** `trust-layer/app/services/` (anomaly_detector, plausibility, features, verdict, evaluation)
 - **Contracts:** `contracts/contracts/` · `contracts/scripts/deploy_amoy.cjs` · `contracts/scripts/benchmark_gas.cjs`
 - **Frontend:** `frontend/src/App.jsx` · `frontend/src/components/iot/` · `frontend/DESIGN.md`
