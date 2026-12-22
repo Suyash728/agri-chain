@@ -456,28 +456,76 @@ def _migrate_legacy_sqlite(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_legacy_postgres(conn: PostgresConnectionWrapper) -> None:
-    """Drop legacy v1 tables on Supabase/PostgreSQL if Stage 0 columns are missing."""
-    rows = conn.execute(
+    """Non-destructively add Stage 0 V2 columns to existing Supabase/PostgreSQL tables without deleting rows."""
+    existing_tables_rows = conn.execute(
         """
-        SELECT column_name FROM information_schema.columns
-        WHERE table_schema = 'public' AND table_name = 'batches'
+        SELECT table_name FROM information_schema.tables
+        WHERE table_schema = 'public'
         """
     ).fetchall()
-    if rows:
-        cols = {r["column_name"] if isinstance(r, dict) else r[0] for r in rows}
-        if "active_price_paise" not in cols:
-            logger.info("Detected legacy v1 PostgreSQL schema without active_price_paise; migrating to Stage 0 schema.")
-            conn.executescript(
-                """
-                DROP TABLE IF EXISTS
-                    spoilage_reports, wallet_transactions, custody_events,
-                    batch_reviews, batch_documents, readings, batches, policy,
-                    quarantine, spoilage_incidents, users, telemetry_history,
-                    audit_trail, replay_events, replay_latest_timestamps,
-                    device_telemetry, device_assignments, iot_devices
-                CASCADE;
-                """
-            )
+    existing_tables = {
+        r["table_name"] if isinstance(r, dict) else r[0] for r in existing_tables_rows
+    }
+
+    alters = []
+    if "batches" in existing_tables:
+        alters.extend([
+            "ALTER TABLE batches ADD COLUMN IF NOT EXISTS category VARCHAR(50) NOT NULL DEFAULT 'vegetables';",
+            "ALTER TABLE batches ADD COLUMN IF NOT EXISTS quantity_kg DOUBLE PRECISION NOT NULL DEFAULT 500.0;",
+            "ALTER TABLE batches ADD COLUMN IF NOT EXISTS farmer_name VARCHAR(100) NOT NULL DEFAULT 'Farmer';",
+            "ALTER TABLE batches ADD COLUMN IF NOT EXISTS farmer_base_price_paise BIGINT NOT NULL DEFAULT 0;",
+            "ALTER TABLE batches ADD COLUMN IF NOT EXISTS active_price_paise BIGINT NOT NULL DEFAULT 0;",
+            "ALTER TABLE batches ADD COLUMN IF NOT EXISTS current_state VARCHAR(32) NOT NULL DEFAULT 'REGISTERED';",
+            "ALTER TABLE batches ADD COLUMN IF NOT EXISTS current_holder_role VARCHAR(32) NOT NULL DEFAULT 'farmer';",
+            "ALTER TABLE batches ADD COLUMN IF NOT EXISTS current_holder_address VARCHAR(66);",
+            "ALTER TABLE batches ADD COLUMN IF NOT EXISTS is_spoiled INTEGER NOT NULL DEFAULT 0;",
+            "ALTER TABLE batches ADD COLUMN IF NOT EXISTS total_spoilage_deduction_paise BIGINT NOT NULL DEFAULT 0;",
+            "ALTER TABLE batches ADD COLUMN IF NOT EXISTS shelf_life_days INTEGER NOT NULL DEFAULT 7;",
+            "ALTER TABLE batches ADD COLUMN IF NOT EXISTS intake_at TEXT;",
+            "ALTER TABLE batches ADD COLUMN IF NOT EXISTS expires_at TEXT;",
+            "ALTER TABLE batches ADD COLUMN IF NOT EXISTS created_tx_hash VARCHAR(66);",
+            "ALTER TABLE batches ADD COLUMN IF NOT EXISTS created_block_number INTEGER;",
+            "ALTER TABLE batches ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;",
+        ])
+    if "custody_events" in existing_tables:
+        alters.extend([
+            "ALTER TABLE custody_events ADD COLUMN IF NOT EXISTS from_role VARCHAR(32);",
+            "ALTER TABLE custody_events ADD COLUMN IF NOT EXISTS to_role VARCHAR(32) NOT NULL DEFAULT 'farmer';",
+            "ALTER TABLE custody_events ADD COLUMN IF NOT EXISTS from_holder VARCHAR(100);",
+            "ALTER TABLE custody_events ADD COLUMN IF NOT EXISTS to_holder VARCHAR(100) NOT NULL DEFAULT 'Farmer';",
+            "ALTER TABLE custody_events ADD COLUMN IF NOT EXISTS from_address VARCHAR(66);",
+            "ALTER TABLE custody_events ADD COLUMN IF NOT EXISTS to_address VARCHAR(66);",
+            "ALTER TABLE custody_events ADD COLUMN IF NOT EXISTS state VARCHAR(32) NOT NULL DEFAULT 'REGISTERED';",
+            "ALTER TABLE custody_events ADD COLUMN IF NOT EXISTS price_paise BIGINT NOT NULL DEFAULT 0;",
+            "ALTER TABLE custody_events ADD COLUMN IF NOT EXISTS asking_price_paise BIGINT NOT NULL DEFAULT 0;",
+            "ALTER TABLE custody_events ADD COLUMN IF NOT EXISTS tx_hash VARCHAR(66);",
+            "ALTER TABLE custody_events ADD COLUMN IF NOT EXISTS block_number INTEGER;",
+            "ALTER TABLE custody_events ADD COLUMN IF NOT EXISTS gas_used INTEGER DEFAULT 0;",
+            "ALTER TABLE custody_events ADD COLUMN IF NOT EXISTS occurred_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;",
+        ])
+    if "readings" in existing_tables:
+        alters.extend([
+            "ALTER TABLE readings ADD COLUMN IF NOT EXISTS device_id VARCHAR(100);",
+            "ALTER TABLE readings ADD COLUMN IF NOT EXISTS record_hash VARCHAR(100);",
+            "ALTER TABLE readings ADD COLUMN IF NOT EXISTS tamper INTEGER DEFAULT 0;",
+            "ALTER TABLE readings ADD COLUMN IF NOT EXISTS shock_delta INTEGER DEFAULT 0;",
+            "ALTER TABLE readings ADD COLUMN IF NOT EXISTS tx_hash VARCHAR(66);",
+            "ALTER TABLE readings ADD COLUMN IF NOT EXISTS block_number INTEGER;",
+            "ALTER TABLE readings ADD COLUMN IF NOT EXISTS measured_at TEXT;",
+            "ALTER TABLE readings ADD COLUMN IF NOT EXISTS received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;",
+        ])
+    if "policy" in existing_tables:
+        alters.append("ALTER TABLE policy ADD COLUMN IF NOT EXISTS shelf_life_days INTEGER NOT NULL DEFAULT 7;")
+    if "batch_documents" in existing_tables:
+        alters.append("ALTER TABLE batch_documents ADD COLUMN IF NOT EXISTS block_number INTEGER;")
+    if "batch_reviews" in existing_tables:
+        alters.extend([
+            "ALTER TABLE batch_reviews ADD COLUMN IF NOT EXISTS freshness_score INTEGER;",
+            "ALTER TABLE batch_reviews ADD COLUMN IF NOT EXISTS reviewer_address VARCHAR(66);",
+        ])
+
+    if alters:
+        conn.executescript("\n".join(alters))
 
 
 def init_db(db_path: Optional[str | pathlib.Path] = None) -> pathlib.Path | str:

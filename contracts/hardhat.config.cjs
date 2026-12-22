@@ -4,7 +4,11 @@ require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
 require("dotenv").config({ path: path.resolve(__dirname, "../backend/.env") });
 
 const PRIVATE_KEY = process.env.PRIVATE_KEY || "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
-const AMOY_RPC = process.env.AMOY_RPC_URL || "https://rpc-amoy.polygon.technology/";
+const rawAmoyRpc = (process.env.AMOY_RPC_URL || "").trim();
+const AMOY_RPC =
+  !rawAmoyRpc || rawAmoyRpc.includes("rpc-amoy.polygon.technology")
+    ? "https://polygon-amoy-bor-rpc.publicnode.com"
+    : rawAmoyRpc;
 
 module.exports = {
   solidity: {

@@ -20,7 +20,12 @@ logger = logging.getLogger("agrichain.chain")
 ROOT_DIR = pathlib.Path(__file__).resolve().parents[1]
 load_dotenv(dotenv_path=ROOT_DIR / ".env")
 
-RPC_URL = os.getenv("RPC_URL", "http://127.0.0.1:8545")
+raw_rpc_url = os.getenv("RPC_URL", "http://127.0.0.1:8545").strip()
+RPC_URL = (
+    "https://polygon-amoy-bor-rpc.publicnode.com"
+    if "rpc-amoy.polygon.technology" in raw_rpc_url
+    else raw_rpc_url
+)
 PRIVATE_KEY = os.getenv("PRIVATE_KEY", "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80")
 TX_RECEIPT_TIMEOUT = int(os.getenv("TX_RECEIPT_TIMEOUT", "120"))
 MIN_PRIORITY_FEE_WEI = Web3.to_wei(float(os.getenv("MIN_PRIORITY_FEE_GWEI", "0")), "gwei")

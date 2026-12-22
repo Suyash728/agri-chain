@@ -47,7 +47,7 @@ services:
         generateValue: true
       # --- network ---
       - key: RPC_URL
-        value: https://rpc-amoy.polygon.technology
+        value: https://polygon-amoy-bor-rpc.publicnode.com
       - key: MIN_PRIORITY_FEE_GWEI
         value: "30"
       - key: TX_RECEIPT_TIMEOUT
