@@ -73,7 +73,7 @@ export const LoginModal = ({
       { id: 1, name: 'System Administrator', role: 'admin', email: 'admin@agrichain.io', onchain_role: 'DEFAULT_ADMIN_ROLE' },
       { id: 2, name: 'Farmer', role: 'farmer', email: 'farmer@agrichain.local', onchain_role: 'FARMER_ROLE' },
       { id: 3, name: 'Logistics Manager', role: 'logistics', email: 'logistics@agrichain.local', onchain_role: 'LOGISTICS_ROLE' },
-      { id: 4, name: 'Pune Fresh DarkStore Hub', role: 'darkstore', email: 'anand@punefresh.in', onchain_role: 'RETAILER_ROLE' },
+      { id: 4, name: 'Dark Store Manager', role: 'darkstore', email: 'darkstore@agrichain.local', onchain_role: 'RETAILER_ROLE' },
       { id: 5, name: 'Priya Sharma', role: 'consumer', email: 'priya.sharma@gmail.com', onchain_role: 'CONSUMER' },
     ]);
   };

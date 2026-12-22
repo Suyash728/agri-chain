@@ -6,6 +6,12 @@ Dated record of what changed and **why**, newest first. It is not a specificatio
 
 ---
 
+## 2026-12-22 — Stage 3: Dark Store Manager Portal Overhaul (branch `overhaul/capstone-v2`)
+- **Removed `Blockchain Verification` & legacy bloat:** Deleted `DarkStoreBlockchainView.jsx`, removed the `blockchain-verification` nav tab/route, deleted 11 cluttered legacy files (including hardcoded fake rider/store views `DispatchView.jsx` and `FulfillmentOrdersView.jsx`), and removed `"Anand Deshmukh"`, `"Pune Fresh Hub"`, `"Zepto"`, and `"Blinkit"` across `Dark_Store/`, `WalletConnect.jsx`, and `LoginModal.jsx`.
+- **Rebuilt `Expiry Alerts` from scratch (renamed without slash):** Built `DarkStoreExpiryAlertsView.jsx` with urgency filter summary cards (`ALL`, `CRITICAL <=24h`, `WARNING <=72h`, `HEALTHY`), exact days/hours remaining countdowns, intake timestamps, linked ESP32 sensor telemetry, and inline per-batch on-chain `reportSpoilage` price markdown controls.
+- **Streamlined Inventory & INR Ledger:** Built `DarkStoreInventoryView.jsx` (vertical `BatchDropdownSelector.jsx` + Logistics intake + Consumer retail listing), `DarkStoreDashboardView.jsx`, `DarkStoreTransactionsView.jsx` (procurement debits vs Consumer sale credits + spoilage adjustments), and `DarkStoreProfileView.jsx`. Fixed `App.jsx` `agrichain-data-updated` listener so normal mutations no longer unmount active views via `resetKey`.
+- **Verification:** `npm run build` (2.15s), Stage 3 Playwright E2E + latency (`1.34ms`–`6.33ms`, zero console/HTTP errors), Hardhat (`27/27`, 697ms), Pytest (`2/2`, 5.63s).
+
 ## 2026-12-22 — Stage 2: Logistics Manager Portal Clean-Slate Rebuild (branch `overhaul/capstone-v2`)
 - **Removed simulator & legacy bloat:** Deleted 12 legacy Logistics components/views (`LogisticAITrustView.jsx`, `AvailableProduceView.jsx`, `ProcurementOrdersView.jsx`, `TransportationView.jsx`, `StorageView.jsx`, `ShipmentTrackingView.jsx`, `TraceabilityView.jsx`, `InventoryView.jsx`, `LogisticDashboardView.jsx`, `LogisticKPICards.jsx`, and modals) and removed `"Vikram Malhotra"` / `"Safexpress Logistics"` references across `Logistic_Partner/`, `WalletConnect.jsx`, and `LoginModal.jsx`.
 - **Minimal 4-tab portal (`overview`, `custody`, `transactions`, `profile`):**

@@ -47,11 +47,11 @@ export const ROLE_IDENTITIES = {
     badge: 'bg-blue-100 text-blue-800 border-blue-300',
   },
   darkstore: {
-    name: 'Pune Fresh Hub',
-    roleTitle: 'Dark Store',
-    id: 'STORE-PUN-09',
-    org: 'Blinkit / Dark Store Network Bin A-04',
-    upi: 'punefresh.billing@yesbank',
+    name: 'Dark Store Manager',
+    roleTitle: 'Dark Store Manager',
+    id: 'ROLE-DARKSTORE',
+    org: 'Single-Entity Dark Store Hub',
+    upi: 'darkstore@agrichain.inr',
     badge: 'bg-purple-100 text-purple-800 border-purple-300',
   },
   consumer: {

@@ -102,6 +102,19 @@ export default function App() {
         return ['overview', 'custody', 'transactions', 'profile'].includes(tab) ? tab : 'overview';
       };
 
+      const normalizeDarkStoreTab = (tab) => {
+        if (['incoming-deliveries', 'inbound', 'products', 'fulfillment', 'dispatch', 'inventory'].includes(tab)) {
+          return 'inventory';
+        }
+        if (['expiry-alerts', 'expiry'].includes(tab)) return 'expiry-alerts';
+        if (['transactions', 'revenue', 'sales', 'analytics', 'earnings'].includes(tab)) {
+          return 'transactions';
+        }
+        return ['dashboard', 'inventory', 'expiry-alerts', 'transactions', 'profile'].includes(tab)
+          ? tab
+          : 'dashboard';
+      };
+
       const getSavedTab = (r, defaultTab) => {
         if (r === 'consumer' && isConsumerTraceRoute) {
           return 'journey';
@@ -109,12 +122,14 @@ export default function App() {
         if (urlRole && urlRole.toLowerCase() === r && urlTab) {
           if (r === 'farmer') return normalizeFarmerTab(urlTab);
           if (r === 'logistics') return normalizeLogisticsTab(urlTab);
+          if (r === 'darkstore') return normalizeDarkStoreTab(urlTab);
           return urlTab;
         }
         const s = storageGet(`agrichain_${r}_tab`);
         if (s) {
           if (r === 'farmer') return normalizeFarmerTab(s);
           if (r === 'logistics') return normalizeLogisticsTab(s);
+          if (r === 'darkstore') return normalizeDarkStoreTab(s);
           return s;
         }
         if (r === 'logistics') {
@@ -265,11 +280,14 @@ export default function App() {
       fetchFarmerData();
       setResetKey((k) => k + 1);
     };
+    const handleDataUpdated = () => {
+      fetchFarmerData();
+    };
     window.addEventListener('agrichain-data-reset', handleResetEvent);
-    window.addEventListener('agrichain-data-updated', handleResetEvent);
+    window.addEventListener('agrichain-data-updated', handleDataUpdated);
     return () => {
       window.removeEventListener('agrichain-data-reset', handleResetEvent);
-      window.removeEventListener('agrichain-data-updated', handleResetEvent);
+      window.removeEventListener('agrichain-data-updated', handleDataUpdated);
     };
   }, [fetchFarmerData]);
 
