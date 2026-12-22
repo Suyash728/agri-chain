@@ -1,378 +1,324 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  ArrowLeft, 
-  ArrowRight, 
-  Sprout, 
-  Wheat, 
-  Factory, 
-  Truck, 
-  Store, 
-  ShieldCheck, 
-  CheckCircle2, 
-  Clock, 
-  RefreshCw, 
-  ShoppingBag,
-  Inbox
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  ArrowLeft,
+  QrCode,
+  CheckCircle2,
+  Copy,
+  Check,
+  ExternalLink,
+  RefreshCw,
+  ShieldCheck,
+  Clock,
 } from 'lucide-react';
 import { API_BASE_URL } from '../../utils/api';
 import { getBatchQRCodeImageUrl, getBatchConsumerPassportUrl } from '../../utils/qrHelper';
 import { LargeQRModal } from '../../components/LargeQRModal';
+import { BatchDropdownSelector } from '../components/BatchDropdownSelector';
+import { PriceWaterfallCard } from '../components/PriceWaterfallCard';
+import { formatInr, getStateStyle, getBatchIdValue } from '../utils/format';
 
-export const TraceabilityView = ({ onBack, onOpenFullJourney, onViewJourney }) => {
+export const TraceabilityView = ({ onBack, initialBatchId = null }) => {
   const [batches, setBatches] = useState([]);
-  const [selectedBatchId, setSelectedBatchId] = useState(null);
-  const [batchData, setBatchData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [isQRModalOpen, setIsQRModalOpen] = useState(false);
+  const [selectedBatchId, setSelectedBatchId] = useState(initialBatchId || '');
+  const [traceData, setTraceData] = useState(null);
+  const [loadingBatches, setLoadingBatches] = useState(true);
+  const [loadingTrace, setLoadingTrace] = useState(false);
+  const [error, setError] = useState(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [isQRZoomOpen, setIsQRZoomOpen] = useState(false);
 
-  // 1. Fetch all registered batches
-  useEffect(() => {
-    let isMounted = true;
-    setLoading(true);
+  const loadBatches = useCallback(async () => {
+    setLoadingBatches(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/batches`);
+      const list = res.ok ? await res.json() : [];
+      if (Array.isArray(list)) {
+        setBatches(list);
+        setSelectedBatchId((prev) => {
+          if (initialBatchId && list.some((b) => getBatchIdValue(b) === initialBatchId)) {
+            return initialBatchId;
+          }
+          if (prev && list.some((b) => getBatchIdValue(b) === prev)) return prev;
+          return list[0] ? getBatchIdValue(list[0]) : '';
+        });
+      }
+    } catch (_) {
+      setBatches([]);
+    } finally {
+      setLoadingBatches(false);
+    }
+  }, [initialBatchId]);
 
-    fetch(`${API_BASE_URL}/batches`)
-      .then((res) => {
-        if (!res.ok) throw new Error('Failed to fetch batches');
-        return res.json();
-      })
-      .then((data) => {
-        if (!isMounted) return;
-        if (Array.isArray(data) && data.length > 0) {
-          setBatches(data);
-          setSelectedBatchId(data[0].batch_id);
-        } else {
-          setBatches([]);
-          setSelectedBatchId(null);
-          setBatchData(null);
-        }
-      })
-      .catch(() => {
-        if (isMounted) {
-          setBatches([]);
-          setSelectedBatchId(null);
-          setBatchData(null);
-        }
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  // 2. Fetch detailed traceability whenever selectedBatchId changes
-  useEffect(() => {
-    if (!selectedBatchId) {
-      setBatchData(null);
+  const loadTraceability = useCallback(async (batchId) => {
+    if (!batchId) {
+      setTraceData(null);
       return;
     }
+    setLoadingTrace(true);
+    setError(null);
+    try {
+      const res = await fetch(
+        `${API_BASE_URL}/batches/${encodeURIComponent(batchId)}/traceability?role=farmer`
+      );
+      if (!res.ok) {
+        throw new Error(`Batch ${batchId} traceability record unavailable`);
+      }
+      const data = await res.json();
+      setTraceData(data);
+    } catch (err) {
+      setError(err.message);
+      setTraceData(null);
+    } finally {
+      setLoadingTrace(false);
+    }
+  }, []);
 
-    let isMounted = true;
-    fetch(`${API_BASE_URL}/batches/${selectedBatchId}/traceability`)
-      .then((res) => {
-        if (!res.ok) throw new Error('Traceability data not found');
-        return res.json();
-      })
-      .then((data) => {
-        if (isMounted) setBatchData(data);
-      })
-      .catch(() => {
-        if (isMounted) setBatchData(null);
-      });
-
+  useEffect(() => {
+    loadBatches();
+    const refresh = () => loadBatches();
+    window.addEventListener('agrichain-data-updated', refresh);
+    window.addEventListener('agrichain-data-reset', refresh);
     return () => {
-      isMounted = false;
+      window.removeEventListener('agrichain-data-updated', refresh);
+      window.removeEventListener('agrichain-data-reset', refresh);
     };
-  }, [selectedBatchId]);
+  }, [loadBatches]);
 
-  // Compute dynamic stage statuses based on the batch's actual on-chain state
-  const getStageStatus = (currentState) => {
-    const state = currentState || 'REGISTERED';
-
-    if (state === 'SOLD') {
-      return [
-        { label: 'Farm', status: 'Completed', type: 'completed', icon: Sprout },
-        { label: 'Harvest', status: 'Completed', type: 'completed', icon: Wheat },
-        { label: 'Order', status: 'Completed', type: 'completed', icon: CheckCircle2 },
-        { label: 'Transport', status: 'Completed', type: 'completed', icon: Truck },
-        { label: 'Delivered', status: 'Sold & Delivered', type: 'completed', icon: ShoppingBag },
-      ];
+  useEffect(() => {
+    if (selectedBatchId) {
+      loadTraceability(selectedBatchId);
     }
+  }, [selectedBatchId, loadTraceability]);
 
-    if (state === 'AT_RETAIL') {
-      return [
-        { label: 'Farm', status: 'Completed', type: 'completed', icon: Sprout },
-        { label: 'Harvest', status: 'Completed', type: 'completed', icon: Wheat },
-        { label: 'Order', status: 'Completed', type: 'completed', icon: CheckCircle2 },
-        { label: 'Transport', status: 'Delivered', type: 'completed', icon: Truck },
-        { label: 'Store', status: 'At Retail', type: 'active', icon: Store },
-      ];
-    }
+  const consumerQrUrl = selectedBatchId ? getBatchConsumerPassportUrl(selectedBatchId) : '';
+  const stateStyle = getStateStyle(traceData?.currentState);
 
-    if (state === 'IN_STORAGE') {
-      return [
-        { label: 'Farm', status: 'Completed', type: 'completed', icon: Sprout },
-        { label: 'Harvest', status: 'Completed', type: 'completed', icon: Wheat },
-        { label: 'Order', status: 'Completed', type: 'completed', icon: CheckCircle2 },
-        { label: 'Transport', status: 'Delivered', type: 'completed', icon: Truck },
-        { label: 'Store', status: 'In Storage (GRN)', type: 'active', icon: Store },
-      ];
-    }
-
-    if (state === 'IN_TRANSIT') {
-      return [
-        { label: 'Farm', status: 'Completed', type: 'completed', icon: Sprout },
-        { label: 'Harvest', status: 'Completed', type: 'completed', icon: Wheat },
-        { label: 'Order', status: 'Dispatched', type: 'completed', icon: CheckCircle2 },
-        { label: 'Transport', status: 'In Transit', type: 'active', icon: Truck },
-        { label: 'Store', status: 'Inbound Pending', type: 'pending', icon: Store },
-      ];
-    }
-
-    if (state === 'CONFIRMED' || state === 'READY_FOR_PICKUP') {
-      return [
-        { label: 'Farm', status: 'Completed', type: 'completed', icon: Sprout },
-        { label: 'Harvest', status: 'Completed', type: 'completed', icon: Wheat },
-        { label: 'Order', status: 'Order Confirmed', type: 'active', icon: CheckCircle2 },
-        { label: 'Transport', status: 'Pickup Scheduled', type: 'pending', icon: Truck },
-        { label: 'Store', status: 'Pending', type: 'pending', icon: Store },
-      ];
-    }
-
-    // Default: REGISTERED
-    return [
-      { label: 'Farm', status: 'Completed', type: 'completed', icon: Sprout },
-      { label: 'Harvest', status: 'Completed', type: 'completed', icon: Wheat },
-      { label: 'Order', status: 'Awaiting Pickup', type: 'pending', icon: CheckCircle2 },
-      { label: 'Transport', status: 'Pending', type: 'pending', icon: Truck },
-      { label: 'Store', status: 'Pending', type: 'pending', icon: Store },
-    ];
-  };
-
-  const stages = getStageStatus(batchData?.currentState);
-
-  const handleOpenJourney = () => {
-    const targetId = selectedBatchId || batchData?.batchId;
-    if (onOpenFullJourney) {
-      onOpenFullJourney(targetId);
-    } else if (onViewJourney) {
-      onViewJourney(targetId);
-    }
+  const copyQrLink = async () => {
+    if (!consumerQrUrl) return;
+    try {
+      await navigator.clipboard.writeText(consumerQrUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 1800);
+    } catch (_) {}
   };
 
   return (
-    <div className="bg-white border border-[#E6E1D5] rounded-2xl p-4 sm:p-6 shadow-xs max-w-xl mx-auto w-full">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-1">
-        <div className="flex items-center gap-3">
-          {onBack && (
-            <button 
+    <div className="space-y-5">
+      {/* Header + Vertical Batch Selector */}
+      <div className="bg-white rounded-2xl border border-[#E6E1D5] p-4 sm:p-5 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <button
               onClick={onBack}
               className="w-9 h-9 rounded-full bg-[#FAF7F0] flex items-center justify-center text-[#3B3028] hover:bg-[#E6E1D5] transition-colors cursor-pointer"
             >
-              <ArrowLeft className="w-5 h-5 text-[#3B3028]" />
+              <ArrowLeft className="w-5 h-5" />
             </button>
-          )}
-          <div>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-[#3B3028] tracking-tight">
-              Traceability
-            </h1>
-            <p className="text-xs sm:text-sm text-[#786E65] font-medium">
-              Track your produce from farm to fork with immutable on-chain logs
-            </p>
+            <div>
+              <h1 className="text-lg sm:text-xl font-extrabold text-[#2D2620]">
+                Batch Traceability & Margin Waterfall
+              </h1>
+              <p className="text-xs text-[#666057]">
+                Live custody timestamps, INR revenue split, on-chain spoilage audit & synced consumer QR
+              </p>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => selectedBatchId && loadTraceability(selectedBatchId)}
+            className="px-3.5 py-2 rounded-xl bg-[#FAF7F0] border border-[#E6E1D5] hover:bg-[#F4F5E6] text-xs font-bold text-[#2D2620] flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingTrace ? 'animate-spin' : ''}`} />
+            <span>Sync Chain State</span>
+          </button>
         </div>
 
-        {batchData?.qualityGrade && (
-          <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-black shadow-2xs">
-            Grade {batchData.qualityGrade}
-          </span>
-        )}
+        <BatchDropdownSelector
+          batches={batches}
+          selectedBatchId={selectedBatchId}
+          onSelect={(bId) => setSelectedBatchId(bId)}
+          label="Select Harvest Batch (Vertical Dropdown)"
+          emptyText={loadingBatches ? 'Loading batches...' : 'No batches registered yet.'}
+        />
       </div>
 
-      {loading ? (
-        <div className="py-16 flex flex-col items-center justify-center gap-2 text-[#666057]">
-          <RefreshCw className="w-6 h-6 animate-spin text-[#556B2F]" />
-          <span className="text-xs font-bold">Querying on-chain batch registries...</span>
+      {error && (
+        <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold">
+          {error}
         </div>
-      ) : batches.length === 0 ? (
-        /* Empty State */
-        <div className="py-12 px-6 flex flex-col items-center justify-center text-center my-4">
-          <div className="w-14 h-14 rounded-full bg-[#FAF7F0] border border-[#E6E1D5] flex items-center justify-center text-[#786E65] mb-3">
-            <Inbox className="w-7 h-7 text-[#786E65]" />
-          </div>
-          <h3 className="text-base font-bold text-[#3B3028]">No Registered Batches</h3>
-          <p className="text-xs text-[#786E65] mt-1 max-w-sm leading-relaxed">
-            There are currently no produce batches registered in your farm inventory. Add new harvest lots in the My Crops / Add Stock view to track live cold-chain provenance.
-          </p>
-        </div>
-      ) : (
-        <>
-          {/* Dynamic Batch Switcher */}
-          {batches.length > 1 && (
-            <div className="mt-4 mb-5 p-2 bg-[#FAF7F0] rounded-xl border border-[#E8E2D5] flex items-center gap-2 overflow-x-auto">
-              <span className="text-[11px] font-bold text-[#786E65] whitespace-nowrap pl-1">Batch:</span>
-              <div className="flex items-center gap-1.5 flex-nowrap">
-                {batches.map((b) => (
-                  <button
-                    key={b.batch_id}
-                    onClick={() => setSelectedBatchId(b.batch_id)}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                      selectedBatchId === b.batch_id
-                        ? 'bg-[#3D4E2A] text-white shadow-xs'
-                        : 'bg-white text-[#3B3028] border border-[#E6E1D5] hover:bg-[#FAF7F0]'
-                    }`}
-                  >
-                    {b.crop_name} (#{b.batch_id.slice(-6)})
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Dynamic Horizontal Stepper Diagram */}
-          <div className="mt-4 mb-6 px-1">
-            <div className="flex items-center justify-between relative">
-              {stages.map((stage, sIdx) => {
-                const IconComponent = stage.icon;
-                const isCompleted = stage.type === 'completed';
-                const isActive = stage.type === 'active';
-
-                const circleClass = isCompleted
-                  ? 'bg-[#E8EEDF] text-[#3D4E2A]'
-                  : isActive
-                  ? 'bg-[#FDEEE3] border border-[#F5C29B] text-[#C86428] ring-2 ring-[#C86428]/20'
-                  : 'bg-[#F5F2EB] text-[#786E65] opacity-75';
-
-                const statusColor = isCompleted
-                  ? 'text-[#556B2F]'
-                  : isActive
-                  ? 'text-[#C86428]'
-                  : 'text-[#786E65]';
-
-                const arrowColor = isCompleted
-                  ? 'text-[#556B2F]'
-                  : isActive
-                  ? 'text-[#C86428]'
-                  : 'text-[#D0C9BD]';
-
-                return (
-                  <React.Fragment key={stage.label}>
-                    <div className="flex flex-col items-center text-center">
-                      <div className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center mb-1.5 shadow-2xs ${circleClass}`}>
-                        <IconComponent className="w-5 h-5 sm:w-6 sm:h-6" />
-                      </div>
-                      <span className="text-[11px] sm:text-xs font-bold text-[#3B3028]">{stage.label}</span>
-                      <span className={`text-[10px] sm:text-[11px] font-bold mt-0.5 whitespace-nowrap ${statusColor}`}>
-                        {stage.status}
-                      </span>
-                    </div>
-
-                    {sIdx < stages.length - 1 && (
-                      <ArrowRight className={`w-3.5 h-3.5 sm:w-4 sm:h-4 -mt-5 ${arrowColor}`} />
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Dynamic Batch Info Card */}
-          {batchData && (
-            <div 
-              style={{ backgroundColor: '#FAF7F0' }}
-              className="rounded-2xl p-4 sm:p-5 border border-[#E8E2D5] flex flex-col gap-2.5 text-xs sm:text-sm mb-6"
-            >
-              <div className="flex justify-between items-center">
-                <span className="font-bold text-[#786E65]">Product</span>
-                <span className="font-extrabold text-[#3B3028] text-sm">{batchData.product}</span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="font-bold text-[#786E65]">Batch ID</span>
-                <span className="font-mono font-extrabold text-[#3B3028] bg-white px-2 py-0.5 rounded-md border border-[#E8E2D5] text-xs">
-                  {batchData.batchId}
-                </span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="font-bold text-[#786E65]">Quantity</span>
-                <span className="font-bold text-[#3B3028]">{batchData.quantity || '500 kg'}</span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="font-bold text-[#786E65]">Current Location</span>
-                <span className="font-extrabold text-[#2A371B] text-right max-w-[280px] truncate" title={batchData.currentLocation}>
-                  {batchData.currentLocation}
-                </span>
-              </div>
-              {batchData.currentHolder && (
-                <div className="flex justify-between items-center">
-                  <span className="font-bold text-[#786E65]">Current Custodian</span>
-                  <span className="font-bold text-[#3D4E2A]">{batchData.currentHolder}</span>
-                </div>
-              )}
-              <div className="flex justify-between items-center">
-                <span className="font-bold text-[#786E65]">Origin Farm</span>
-                <span className="font-medium text-[#3B3028]">{batchData.farmDetails?.split(',')[0] || 'Farm Lot'}</span>
-              </div>
-              <div className="flex justify-between items-center pt-1 border-t border-[#E8E2D5]">
-                <span className="font-bold text-[#786E65]">AI Quality & Freshness</span>
-                <span className="font-black text-emerald-700 flex items-center gap-1">
-                  <span>{batchData.qualityScore || 98}%</span>
-                  <span className="text-[10px] px-1.5 py-0.2 bg-emerald-100 text-emerald-900 rounded font-bold">
-                    Grade {batchData.qualityGrade || 'A+'}
-                  </span>
-                </span>
-              </div>
-              {/* Prominent Large On-Chain QR Passport */}
-              <div className="pt-3 border-t border-[#E8E2D5] flex flex-col items-center justify-center text-center gap-2">
-                <div className="flex flex-col items-center">
-                  <span className="font-extrabold text-sm text-[#2D2620]">Scan Physical Package QR Passport</span>
-                  <span className="text-xs text-[#556B2F] font-semibold">Scan with your mobile phone camera to verify on-chain provenance</span>
-                </div>
-                <div
-                  onClick={() => setIsQRModalOpen(true)}
-                  className="w-56 h-56 bg-white p-3 rounded-2xl border-2 border-[#556B2F]/40 hover:border-[#3D4E2A] flex flex-col items-center justify-center shadow-md cursor-pointer transition-all hover:scale-[1.02] group"
-                  title="Click to expand / scan with phone camera"
-                >
-                  <img
-                    src={getBatchQRCodeImageUrl(batchData.batchId, 260)}
-                    alt={`QR #${batchData.batchId}`}
-                    className="w-44 h-44 object-contain"
-                  />
-                  <span className="text-[10px] font-black tracking-widest text-[#556B2F] mt-1 group-hover:text-[#2D2620]">
-                    #{batchData.batchId} • TAP TO ENLARGE
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsQRModalOpen(true)}
-                  className="text-xs font-bold text-[#3D4E2A] hover:underline cursor-pointer"
-                >
-                  Click to open high-res full screen QR
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* View Full Journey Action Button */}
-          <button 
-            onClick={handleOpenJourney}
-            className="w-full py-3.5 bg-[#3D4E2A] hover:bg-[#2A371B] text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 shadow-md transition-all active:scale-[0.99] cursor-pointer"
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>View Full Journey</span>
-          </button>
-        </>
       )}
 
-      {/* Large QR Zoom Modal */}
+      {!loadingBatches && batches.length === 0 ? (
+        <div className="bg-white rounded-3xl border border-[#E6E1D5] p-10 text-center space-y-2">
+          <p className="text-base font-extrabold text-[#2D2620]">No harvest batches recorded yet</p>
+          <p className="text-xs text-[#666057]">
+            Register a harvest batch in Orders or use the Admin panel to seed sample chain transactions.
+          </p>
+        </div>
+      ) : loadingTrace && !traceData ? (
+        <div className="bg-white rounded-3xl border border-[#E6E1D5] p-10 text-center text-xs text-[#666057]">
+          Loading batch provenance & INR waterfall...
+        </div>
+      ) : (
+        traceData && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* LEFT COLUMN: QR Passport & Custody Timeline */}
+            <div className="lg:col-span-5 space-y-5">
+              {/* Scannable Consumer QR Passport */}
+              <div className="bg-white rounded-2xl border border-[#E6E1D5] p-5 shadow-xs space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <span
+                      className={`inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full border ${stateStyle.badgeClass}`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${stateStyle.dotClass}`} />
+                      {stateStyle.label}
+                    </span>
+                    <h2 className="text-xl font-extrabold text-[#2D2620] mt-2">
+                      {traceData.product}
+                    </h2>
+                    <p className="text-xs text-[#666057] font-mono mt-0.5">{traceData.batchId}</p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsQRZoomOpen(true)}
+                    className="p-2 bg-[#FAF7F0] rounded-xl border border-[#E6E1D5] hover:border-[#556B2F] transition-colors cursor-pointer flex-shrink-0"
+                    title="Enlarge Batch QR Passport"
+                  >
+                    <img
+                      src={getBatchQRCodeImageUrl(traceData.batchId)}
+                      alt={`QR Code for ${traceData.batchId}`}
+                      className="w-20 h-20 object-contain"
+                    />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 text-xs bg-[#FAF7F0] p-3.5 rounded-xl border border-[#E6E1D5]">
+                  <div>
+                    <span className="text-[#666057] block text-[11px]">Origin Plot</span>
+                    <span className="font-bold text-[#2D2620]">{traceData.originFarm}</span>
+                  </div>
+                  <div>
+                    <span className="text-[#666057] block text-[11px]">Harvest Date</span>
+                    <span className="font-bold text-[#2D2620]">{traceData.harvestDate}</span>
+                  </div>
+                  <div>
+                    <span className="text-[#666057] block text-[11px]">Weight</span>
+                    <span className="font-bold text-[#2D2620]">{traceData.quantity}</span>
+                  </div>
+                  <div>
+                    <span className="text-[#666057] block text-[11px]">Current Holder</span>
+                    <span className="font-bold text-[#2D2620]">{traceData.currentHolder}</span>
+                  </div>
+                </div>
+
+                {/* Consumer QR URL preview & actions */}
+                <div className="p-3 rounded-xl bg-[#F4F5E6] border border-[#C2CBAD] space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-[#2E3A1F]">
+                    <span className="flex items-center gap-1.5">
+                      <QrCode className="w-3.5 h-3.5" /> Synced Consumer QR Route
+                    </span>
+                    <a
+                      href={consumerQrUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 underline hover:text-[#3D4E2A]"
+                    >
+                      Open <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <code
+                      data-testid="qr-passport-url"
+                      className="flex-1 text-[10px] font-mono bg-white border border-[#C2CBAD] rounded-lg px-2.5 py-1.5 text-[#2D2620] truncate"
+                    >
+                      {consumerQrUrl}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={copyQrLink}
+                      className="px-2.5 py-1.5 rounded-lg bg-white border border-[#C2CBAD] text-[11px] font-bold text-[#2E3A1F] hover:bg-[#FAF7F0] flex items-center gap-1 cursor-pointer"
+                    >
+                      {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedLink ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Custody Handover Timeline */}
+              <div className="bg-white rounded-2xl border border-[#E6E1D5] p-5 shadow-xs space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-extrabold text-[#2D2620] flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-[#3D4E2A]" />
+                    <span>Custody Timeline (On-Chain Stamps)</span>
+                  </h3>
+                </div>
+
+                <div className="space-y-3">
+                  {(traceData.steps || []).map((step, idx) => {
+                    const reached = Boolean(step.txHash || step.holder || step.timestamp !== 'Pending');
+                    return (
+                      <div
+                        key={`${step.state}-${idx}`}
+                        className={`p-3.5 rounded-xl border text-xs space-y-1.5 ${
+                          reached
+                            ? 'bg-[#FAF7F0] border-[#C2CBAD]'
+                            : 'bg-white border-dashed border-[#E6E1D5] opacity-75'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            {reached ? (
+                              <CheckCircle2 className="w-4 h-4 text-[#3D4E2A] flex-shrink-0" />
+                            ) : (
+                              <Clock className="w-4 h-4 text-[#8C8275] flex-shrink-0" />
+                            )}
+                            <span className="font-extrabold text-[#2D2620]">{step.name}</span>
+                          </div>
+                          <span className="font-mono text-[11px] font-bold text-[#3D4E2A]">
+                            {step.settledPaise
+                              ? `Settled ${formatInr(step.settledPaise)}`
+                              : step.state || 'PENDING'}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#666057] pl-6">
+                          <span>{step.holder || 'Awaiting custody transfer'}</span>
+                          <span className="font-mono">{step.timestamp || 'Pending'}</span>
+                        </div>
+
+                        {step.txHash && (
+                          <div className="text-[10px] font-mono text-[#666057] pl-6 truncate">
+                            Tx: {step.txHash}
+                            {step.blockNumber ? ` • Block #${step.blockNumber}` : ''}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* RIGHT COLUMN: End-to-End Price Waterfall & Spoilage Audit */}
+            <div className="lg:col-span-7">
+              <PriceWaterfallCard
+                priceTrail={traceData.priceTrail}
+                spoilageReports={traceData.spoilageReports || []}
+              />
+            </div>
+          </div>
+        )
+      )}
+
       <LargeQRModal
-        isOpen={isQRModalOpen}
-        onClose={() => setIsQRModalOpen(false)}
-        batchId={batchData?.batchId}
-        cropName={batchData?.product}
-        origin={batchData?.farmDetails}
+        isOpen={isQRZoomOpen}
+        onClose={() => setIsQRZoomOpen(false)}
+        batchId={traceData?.batchId}
+        productName={traceData?.product}
       />
     </div>
   );

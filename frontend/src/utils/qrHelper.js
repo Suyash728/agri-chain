@@ -49,7 +49,7 @@ export function getLanClientBaseUrl() {
 export function getBatchConsumerPassportUrl(batchId) {
   const base = getLanClientBaseUrl();
   const cleanBatch = encodeURIComponent(batchId || 'BATCH-001');
-  return `${base}/?role=consumer&tab=journey&batch=${cleanBatch}`;
+  return `${base}/consumer/trace?batch=${cleanBatch}`;
 }
 
 /**

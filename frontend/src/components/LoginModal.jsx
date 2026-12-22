@@ -71,10 +71,10 @@ export const LoginModal = ({
     // Fallback baseline personas
     setPersonas([
       { id: 1, name: 'System Administrator', role: 'admin', email: 'admin@agrichain.io', onchain_role: 'DEFAULT_ADMIN_ROLE' },
-      { id: 2, name: 'Rahul Patil (Farmer)', role: 'farmer', email: 'rahul@greenfarms.in', onchain_role: 'FARMER_ROLE' },
-      { id: 3, name: 'Safexpress Logistics', role: 'logistics', email: 'dispatch@safexpress.com', onchain_role: 'LOGISTICS_ROLE' },
-      { id: 4, name: 'Pune Fresh DarkStore Hub', role: 'darkstore', email: 'anand@punefresh.in', onchain_role: 'RETAILER_ROLE' },
-      { id: 5, name: 'Priya Sharma', role: 'consumer', email: 'priya.sharma@gmail.com', onchain_role: 'CONSUMER' },
+      { id: 2, name: 'Farmer', role: 'farmer', email: 'farmer@agrichain.local', onchain_role: 'FARMER_ROLE' },
+      { id: 3, name: 'Logistics Manager', role: 'logistics', email: 'logistics@agrichain.local', onchain_role: 'LOGISTICS_ROLE' },
+      { id: 4, name: 'Dark Store Manager', role: 'darkstore', email: 'darkstore@agrichain.local', onchain_role: 'RETAILER_ROLE' },
+      { id: 5, name: 'Consumer', role: 'consumer', email: 'consumer@agrichain.local', onchain_role: 'CONSUMER' },
     ]);
   };
 
@@ -390,7 +390,7 @@ export const LoginModal = ({
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. Kavita Deshmukh"
+                  placeholder="e.g. Farmer"
                   value={regName}
                   onChange={(e) => setRegName(e.target.value)}
                   className="w-full text-xs font-medium p-3 rounded-xl bg-white border border-[#E6E1D5] text-[#2D2620] focus:outline-none focus:border-[#354424] shadow-2xs"

@@ -20,7 +20,7 @@ export const BottomNav = ({ currentTab, onSelectTab, onOpenMore }) => {
     <nav className="fixed bottom-0 left-0 right-0 z-40 bg-[#3D4E2A] text-white border-t border-[#2A371B] md:hidden shadow-lg px-2 py-1.5 flex justify-around items-center">
       {bottomNavItems.map((item) => {
         const Icon = item.icon;
-        const isActive = currentTab === item.id || (item.id === 'more' && ['shipments', 'traceability', 'ai-trust', 'earnings', 'profile'].includes(currentTab));
+        const isActive = currentTab === item.id || (item.id === 'more' && ['traceability', 'transactions', 'profile'].includes(currentTab));
         
         return (
           <button

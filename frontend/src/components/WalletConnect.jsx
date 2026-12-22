@@ -31,35 +31,35 @@ const KNOWN_ROLES = {
 
 export const ROLE_IDENTITIES = {
   farmer: {
-    name: 'Rahul Patil',
+    name: 'Farmer',
     roleTitle: 'Farmer',
-    id: 'KISAN-MH-412',
-    org: 'Nashik Organic Cluster #4',
-    upi: 'rahul.patil@okhdfcbank',
+    id: 'ROLE-FARMER',
+    org: 'Single-Entity Agricultural Producer',
+    upi: 'farmer@agrichain.inr',
     badge: 'bg-emerald-100 text-emerald-800 border-emerald-300',
   },
   logistics: {
-    name: 'Safexpress Logistics',
-    roleTitle: 'Logistics',
-    id: 'TRANS-DL-804',
-    org: 'Safexpress Cold Fleet North-West',
-    upi: 'safexpress.fleet@icici',
+    name: 'Logistics Manager',
+    roleTitle: 'Logistics Manager',
+    id: 'ROLE-LOGISTICS',
+    org: 'Single-Entity Cold-Chain Transport',
+    upi: 'logistics@agrichain.inr',
     badge: 'bg-blue-100 text-blue-800 border-blue-300',
   },
   darkstore: {
-    name: 'Pune Fresh Hub',
-    roleTitle: 'Dark Store',
-    id: 'STORE-PUN-09',
-    org: 'Blinkit / Dark Store Network Bin A-04',
-    upi: 'punefresh.billing@yesbank',
+    name: 'Dark Store Manager',
+    roleTitle: 'Dark Store Manager',
+    id: 'ROLE-DARKSTORE',
+    org: 'Single-Entity Dark Store Hub',
+    upi: 'darkstore@agrichain.inr',
     badge: 'bg-purple-100 text-purple-800 border-purple-300',
   },
   consumer: {
-    name: 'Priya Sharma',
+    name: 'Consumer',
     roleTitle: 'Consumer',
-    id: 'CITIZEN-IN-109',
-    org: 'Verified Retail Customer',
-    upi: 'priya.sharma@okaxis',
+    id: 'ROLE-CONSUMER',
+    org: 'Single-Entity Retail Buyer',
+    upi: 'consumer@agrichain.inr',
     badge: 'bg-amber-100 text-amber-800 border-amber-300',
   },
   admin: {
@@ -96,8 +96,8 @@ export const WalletProvider = ({ children }) => {
 
       if (isAdmin.status === 'fulfilled' && isAdmin.value) return 'Admin / Farmer';
       if (isFarmer.status === 'fulfilled' && isFarmer.value) return 'Farmer';
-    } catch (_) {
-      // Fallback to default persona on chain read error
+    } catch (err) {
+      console.warn('Role lookup on chain failed; showing the default persona:', err);
     }
 
     return 'Consumer';

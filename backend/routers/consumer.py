@@ -1,476 +1,245 @@
-import math
-import time
-import json
-import uuid
-import socket
-import hashlib
-from datetime import datetime, timezone, timedelta
-from typing import Optional, List, Union, Dict, Any
-
-from fastapi import APIRouter, HTTPException, Query, Body, File, UploadFile, Form, Response
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException
 
 import chain
-import ipfs
-from db import get_connection, DB_PATH
-from common import (
-    PARTICIPANT_ADDRESSES,
-    SENSOR_CORRUPTION_CODES,
-    COLD_CHAIN_POLICY_BREACH_CODES,
-    REASON_CODE_LABELS,
-    ROLE_TO_ONCHAIN_MAP,
-    format_local_timestamp,
-    get_local_lan_ip,
-    insert_quarantine_entry,
-    _parse_batch_meta,
-    _resolve_category_id,
-    _resolve_crop_icon,
-)
-from schemas import *
+import projection
+from common import STATE_LABELS, _resolve_crop_icon, format_local_timestamp
+from db import get_connection, run_db
+from schemas import ConsumerCheckoutPayload
 
 router = APIRouter()
 
-@router.get("/consumer/reviews")
-def get_all_consumer_reviews():
-    """Retrieves all verified reviews across batches, with rating breakdown and average."""
+
+def _consumer_products_sync():
     conn = get_connection()
     try:
         rows = conn.execute(
-            """
-            SELECT r.id, r.batch_id, r.rating, r.comment, r.freshness_score, r.reviewer_address, r.created_at, b.crop_name, b.origin_farm
-            FROM batch_reviews r
-            JOIN batches b ON r.batch_id = b.batch_id
-            ORDER BY r.id DESC
-            """
+            "SELECT * FROM batches WHERE current_state IN ('AT_RETAIL', 'IN_STORAGE') ORDER BY created_at DESC"
         ).fetchall()
-
-        reviews = []
-        star_counts = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}
-        total_rating = 0
-        for r in rows:
-            rating = max(1, min(5, int(r["rating"])))
-            star_counts[rating] += 1
-            total_rating += rating
-            addr = r["reviewer_address"] or "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
-            short_addr = f"{addr[:6]}...{addr[-4:]}" if len(addr) >= 10 else addr
-            reviews.append({
-                "id": f"rev-{r['id']}",
-                "batchId": r["batch_id"],
-                "cropName": r["crop_name"],
-                "origin": r["origin_farm"],
-                "author": short_addr,
-                "badge": "Verified Buyer (On-Chain SOLD)",
-                "date": str(r["created_at"])[:10],
-                "comment": r["comment"] or "Verified cold-chain journey backed by cryptographic proof.",
-                "rating": rating,
-                "freshnessScore": r["freshness_score"] or 95,
-            })
-
-        total_rev = len(reviews)
-        avg_rating = round(total_rating / total_rev, 1) if total_rev else 5.0
-        breakdown = []
-        for s in [5, 4, 3, 2, 1]:
-            pct = round((star_counts[s] / total_rev) * 100) if total_rev else (100 if s == 5 else 0)
-            breakdown.append({"stars": s, "percentage": pct, "count": star_counts[s]})
-
-        return {
-            "totalReviews": total_rev,
-            "averageRating": avg_rating,
-            "breakdown": breakdown,
-            "reviews": reviews,
-        }
-    finally:
-        conn.close()
-
-
-@router.get("/consumer/products")
-def get_consumer_products():
-    """Returns actual produce batches currently in storage or retail at the Dark Store.
-    
-    Strictly queries real inventory in IN_STORAGE or AT_RETAIL custody states,
-    excluding any quarantined or compromised batches. No mock or synthetic items.
-    """
-    conn = get_connection()
-    try:
-        # Query batches whose most recent custody state is IN_STORAGE or AT_RETAIL
-        # Decision 2 Alignment: Two-tier isolation - Suppress any quarantined/compromised batches from the marketplace catalog
-        rows = conn.execute(
-            """
-            SELECT b.batch_id, b.crop_name, b.origin_farm, b.harvest_date, b.farmer_name,
-                   c.state, c.from_holder, c.to_holder, c.price_paise, c.tx_hash, c.occurred_at
-            FROM batches b
-            JOIN custody_events c ON c.id = (
-                SELECT id FROM custody_events WHERE batch_id = b.batch_id ORDER BY id DESC LIMIT 1
-            )
-            WHERE c.state IN ('IN_STORAGE', 'AT_RETAIL')
-              AND b.batch_id NOT LIKE 'QUARANTINE%'
-              AND b.batch_id NOT LIKE 'REPLAY%'
-              AND b.batch_id NOT LIKE 'BATCH-CAT%'
-              AND b.batch_id NOT IN (
-                  SELECT DISTINCT batch_id FROM readings WHERE verdict IN ('QUARANTINED', 'ANOMALOUS')
-                  UNION
-                  SELECT DISTINCT batch_id FROM spoilage_incidents WHERE status IN ('BATCH_QUARANTINED', 'QUARANTINED')
-                  UNION
-                  SELECT DISTINCT r.batch_id FROM quarantine q JOIN readings r ON q.reading_id = r.id
-              )
-            ORDER BY c.id DESC
-            """
-        ).fetchall()
-
-        CROP_UNIT_DEFAULTS = {
-            "strawberr": (48, "250 g box"),
-            "mango": (120, "1 kg"),
-            "apple": (180, "1 kg (4-5 pcs)"),
-            "banana": (50, "1 kg (6-7 pcs)"),
-            "orange": (80, "1 kg"),
-            "tomato": (40, "1 kg"),
-            "potato": (25, "1 kg"),
-            "spinach": (25, "1 bunch (250g)"),
-            "capsicum": (35, "500 g"),
-            "rice": (95, "1 kg"),
-            "wheat": (60, "1 kg"),
-            "toor": (155, "1 kg"),
-            "moong": (79, "500 g"),
-            "chickpea": (90, "1 kg"),
-            "turmeric": (65, "250 g"),
-            "chilli": (220, "500 g"),
-            "almond": (380, "250 g"),
-            "cashew": (340, "250 g"),
-        }
-
         products = []
-        for idx, r in enumerate(rows):
-            b_id = r["batch_id"]
-            crop_name = r["crop_name"] or "Fresh Produce"
-            crop_lower = crop_name.lower()
-
-            # Enforce Food Safety Circuit Breaker: exclude quarantined / anomalous batches
-            has_quar = conn.execute(
-                "SELECT 1 FROM readings WHERE batch_id = ? AND verdict IN ('QUARANTINED', 'ANOMALOUS') LIMIT 1",
-                (b_id,)
+        for b in rows:
+            bid = b["batch_id"]
+            active_paise = int(b["active_price_paise"] or 0)
+            farmer_paise = int(b["farmer_base_price_paise"] or 0)
+            deduction_paise = int(b["total_spoilage_deduction_paise"] or 0)
+            original_paise = (active_paise + deduction_paise) if deduction_paise > 0 else None
+            spoil_rows = conn.execute(
+                "SELECT reporter_role, deduction_bps, remark FROM spoilage_reports WHERE batch_id = ? ORDER BY id DESC",
+                (bid,),
+            ).fetchall()
+            rev_row = conn.execute(
+                "SELECT COUNT(*) as cnt, AVG(rating) as avg_r FROM batch_reviews WHERE batch_id = ?",
+                (bid,),
             ).fetchone()
-            if has_quar:
-                continue
-
-            has_spoil = conn.execute(
-                "SELECT 1 FROM spoilage_incidents WHERE batch_id = ? AND status = 'BATCH_QUARANTINED' LIMIT 1",
-                (b_id,)
-            ).fetchone()
-            if has_spoil:
-                continue
-
-            # Parse metadata from origin_farm
-            cat_meta, qty_meta, initial_price = _parse_batch_meta(r)
-            cat = _resolve_category_id(crop_name, cat_meta)
-            img = _resolve_crop_icon(crop_name, cat)
-            farm_clean = (r["origin_farm"] or "Certified Organic Farm").split("||")[0].strip()
-            farmer = r["farmer_name"] or "Rahul Patil"
-            h_date = r["harvest_date"] or "2026-10-24"
-
-            # Check for dynamic salvage or clearance markdown
-            to_h = (r["to_holder"] or "").lower()
-            is_salvage = "clearance" in to_h or "salvage" in to_h or b_id.startswith("TRANSIT-DEGRADE-")
-            spoil_info = conn.execute(
-                "SELECT status FROM spoilage_incidents WHERE batch_id = ?",
-                (b_id,)
-            ).fetchone()
-
-            # Resolve retail unit price and packaging weight
-            matched_default = None
-            for k, v in CROP_UNIT_DEFAULTS.items():
-                if k in crop_lower:
-                    matched_default = v
-                    break
-
-            if matched_default:
-                base_price, default_weight = matched_default
-            else:
-                base_price = 50
-                default_weight = "1 kg"
-
-            final_price = base_price
-            original_price = None
-            display_name = crop_name
-
-            if spoil_info and spoil_info["status"] == "DYNAMIC_DISCOUNT_APPLIED":
-                final_price = int(base_price * 0.6)
-                original_price = base_price
-            elif is_salvage or (spoil_info and spoil_info["status"] == "CUSTODIAN_PENALIZED_SALVAGE_DISPATCH"):
-                final_price = 22
-                original_price = 55
-                display_name = f"Clearance Grade {crop_name}"
-
-            # Query real consumer reviews
-            rev_stat = conn.execute(
-                "SELECT count(*) as cnt, avg(rating) as avg_rating FROM batch_reviews WHERE batch_id = ?",
-                (b_id,)
-            ).fetchone()
-            if rev_stat and rev_stat["cnt"] and rev_stat["cnt"] > 0:
-                rating = round(float(rev_stat["avg_rating"]), 1)
-                rev_count = int(rev_stat["cnt"])
-            else:
-                rating = 4.8
-                rev_count = 14 + (idx * 3)
-
+            rev_cnt = int(rev_row["cnt"] or 0) if rev_row else 0
+            avg_r = round(float(rev_row["avg_r"]), 1) if rev_cnt and rev_row["avg_r"] is not None else None
+            farmer_share = round((farmer_paise * 100.0) / active_paise, 1) if active_paise > 0 and farmer_paise > 0 else None
             products.append({
-                "id": f"prod-{b_id}",
-                "batchId": b_id,
-                "name": display_name,
-                "weight": default_weight,
-                "price": final_price,
-                "originalPrice": original_price,
-                "rating": rating,
-                "reviewsCount": rev_count,
-                "category": cat,
-                "isBestSeller": (idx % 2 == 0) or rating >= 4.8,
-                "isFavorite": idx % 3 == 0,
-                "image": img,
-                "origin": farm_clean,
-                "farmerName": farmer,
-                "harvestDate": h_date,
-                "status": r["state"],
-                "txHash": r["tx_hash"],
+                "id": f"prod-{bid}",
+                "batchId": bid,
+                "name": b["crop_name"],
+                "quantityKg": float(b["quantity_kg"]),
+                "weight": f"{int(b['quantity_kg'])} kg lot",
+                "pricePaise": active_paise,
+                "price": round(active_paise / 100.0, 2),
+                "originalPricePaise": original_paise,
+                "originalPrice": round(original_paise / 100.0, 2) if original_paise else None,
+                "farmerSharePct": farmer_share,
+                "isSpoiled": bool(b["is_spoiled"]),
+                "spoilageRemarks": [dict(s) for s in spoil_rows],
+                "rating": avg_r,
+                "reviewsCount": rev_cnt,
+                "category": b["category"],
+                "image": _resolve_crop_icon(b["crop_name"], b["category"]),
+                "origin": b["origin_farm"],
+                "harvestDate": b["harvest_date"],
+                "status": b["current_state"],
+                "statusLabel": STATE_LABELS.get(b["current_state"], b["current_state"]),
             })
-
         return products
     finally:
         conn.close()
 
 
-@router.get("/consumer/orders")
-def get_consumer_orders():
-    """Returns consumer order history from real batches checked out or fulfilled."""
+@router.get("/consumer/products")
+@router.get("/api/consumer/products")
+async def get_consumer_products():
+    return await run_db(_consumer_products_sync)
+
+
+@router.get("/consumer/categories")
+@router.get("/api/consumer/categories")
+async def get_consumer_categories():
+    products = await run_db(_consumer_products_sync)
+    counts = {}
+    for p in products:
+        counts[p["category"]] = counts.get(p["category"], 0) + 1
+    meta = [
+        {"id": "vegetables", "name": "Vegetables", "image": "/images/vegetables_ref.png"},
+        {"id": "fruits", "name": "Fruits", "image": "/images/fruits_ref.png"},
+        {"id": "grains", "name": "Grains", "image": "/images/grains_ref.png"},
+        {"id": "pulses", "name": "Pulses & Legumes", "image": "/images/pulses_ref.png"},
+        {"id": "spices", "name": "Spices", "image": "/images/spices_ref.png"},
+        {"id": "dryfruits", "name": "Dry Fruits & Nuts", "image": "/images/dryfruits_ref.png"},
+    ]
+    return [{"id": "all", "name": "All Products", "count": len(products), "image": "/images/vegetables_ref.png"}] + [
+        {**c, "count": counts.get(c["id"], 0)} for c in meta
+    ]
+
+
+def _consumer_orders_sync():
     conn = get_connection()
     try:
         rows = conn.execute(
-            """
-            SELECT c.id as custody_id, c.batch_id, c.price_paise, c.occurred_at, c.state, c.to_holder,
-                   b.crop_name, b.origin_farm
-            FROM custody_events c
-            JOIN batches b ON b.batch_id = c.batch_id
-            WHERE c.state = 'SOLD' OR c.to_holder LIKE '%Customer%'
-            ORDER BY c.id DESC
-            LIMIT 20
-            """
+            "SELECT * FROM batches WHERE current_state = 'SOLD' ORDER BY created_at DESC"
         ).fetchall()
-
         orders = []
-        for r in rows:
-            b_id = r["batch_id"]
-            amt = r["price_paise"] // 100 if r["price_paise"] else 120
-            c_name = r["crop_name"] or "Fresh Produce"
-            img = _resolve_crop_icon(c_name)
-            status = "Delivered" if r["state"] == "SOLD" else "In Transit"
-            status_bg = "bg-[#EBF3E8] text-[#556B2F]" if status == "Delivered" else "bg-[#EBF3FA] text-[#2B6CB0]"
-            farm_clean = r["origin_farm"].split("||")[0].strip() if r["origin_farm"] else "Nashik Farm"
-
+        for b in rows:
+            bid = b["batch_id"]
+            ev = conn.execute(
+                "SELECT * FROM custody_events WHERE batch_id = ? AND state = 'SOLD' ORDER BY id DESC LIMIT 1",
+                (bid,),
+            ).fetchone()
+            paid_paise = int(ev["price_paise"] or b["active_price_paise"]) if ev else int(b["active_price_paise"])
             orders.append({
-                "id": f"ORD-{b_id}",
-                "batchId": b_id,
-                "date": r["occurred_at"] or "20 Oct, 2026",
-                "status": status,
-                "statusBg": status_bg,
-                "total": amt,
-                "itemsCount": 1,
-                "items": [
-                    {
-                        "name": c_name.title(),
-                        "qty": 1,
-                        "weight": "1 kg",
-                        "price": amt,
-                        "batchId": b_id,
-                        "farm": farm_clean,
-                    }
-                ],
-                "thumbnails": [img],
+                "id": f"ORD-{bid}",
+                "batchId": bid,
+                "cropName": b["crop_name"],
+                "quantityKg": float(b["quantity_kg"]),
+                "date": format_local_timestamp(ev["occurred_at"] if ev else b["created_at"]),
+                "status": "Purchased",
+                "totalPaise": paid_paise,
+                "total": round(paid_paise / 100.0, 2),
+                "isSpoiled": bool(b["is_spoiled"]),
+                "txHash": ev["tx_hash"] if ev else None,
+                "blockNumber": ev["block_number"] if ev else None,
+                "image": _resolve_crop_icon(b["crop_name"], b["category"]),
+                "origin": b["origin_farm"],
             })
         return orders
     finally:
         conn.close()
 
 
-@router.get("/consumer/categories")
-def get_consumer_categories():
-    """Returns dynamic category listing with item counts and image mappings."""
-    products = get_consumer_products()
-    counts = {}
-    for p in products:
-        cat = p.get("category", "vegetables")
-        counts[cat] = counts.get(cat, 0) + 1
-        
-    category_meta = [
-        {"id": "vegetables", "name": "Fresh Vegetables", "image": "/images/vegetables_ref.png"},
-        {"id": "fruits", "name": "Seasonal Fruits", "image": "/images/fruits_ref.png"},
-        {"id": "grains", "name": "Organic Grains", "image": "/images/grains_ref.png"},
-        {"id": "pulses", "name": "Pulses & Legumes", "image": "/images/pulses_ref.png"},
-        {"id": "spices", "name": "Aromatic Spices", "image": "/images/spices_ref.png"},
-        {"id": "dryfruits", "name": "Dry Fruits & Nuts", "image": "/images/dryfruits_ref.png"},
-    ]
-    
-    results = [
-        {"id": "all", "name": "All Products", "count": len(products), "image": "/images/vegetables_ref.png"}
-    ]
-    for c in category_meta:
-        results.append({
-            "id": c["id"],
-            "name": c["name"],
-            "count": counts.get(c["id"], 0),
-            "image": c["image"]
-        })
-    return results
+@router.get("/consumer/orders")
+@router.get("/api/consumer/orders")
+async def get_consumer_orders():
+    return await run_db(_consumer_orders_sync)
 
 
 @router.post("/consumer/checkout")
-def post_consumer_checkout(payload: ConsumerCheckoutPayload):
-    """Processes consumer checkout, advances custody to SOLD on-chain, and persists order records."""
+@router.post("/api/consumer/checkout")
+async def post_consumer_checkout(payload: ConsumerCheckoutPayload):
     if not payload.items:
-        raise HTTPException(status_code=400, detail="Shopping cart is empty")
+        raise HTTPException(status_code=400, detail="Checkout cart is empty")
 
+    processed = []
+    for item in payload.items:
+        if not item.batchId:
+            raise HTTPException(status_code=400, detail="Each checkout item must specify a valid batchId")
+        try:
+            res = await chain.exec_chain(
+                projection.transfer_custody_onchain,
+                batch_id=item.batchId,
+                to_role="consumer",
+                new_state="SOLD",
+                next_asking_price_paise=0,
+                actor_role="consumer",
+            )
+            processed.append(res)
+        except LookupError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"On-chain purchase failed for {item.batchId}: {e}")
+
+    return {
+        "success": True,
+        "items_processed": len(processed),
+        "orders": processed,
+        "message": "Purchase settled atomically on-chain via INRWalletLedger.",
+    }
+
+
+def _consumer_reviews_sync():
     conn = get_connection()
     try:
-        now_ts = datetime.now(timezone.utc).isoformat()
-        processed_orders = []
-
-        for item in payload.items:
-            b_id = item.batchId
-
-            # 1. Strictly block purchase of any batch that has been quarantined or compromised
-            if b_id:
-                is_quarantined = conn.execute(
-                    """
-                    SELECT 1 FROM readings WHERE batch_id = ? AND verdict IN ('QUARANTINED', 'ANOMALOUS')
-                    UNION
-                    SELECT 1 FROM spoilage_incidents WHERE batch_id = ? AND status = 'BATCH_QUARANTINED'
-                    """,
-                    (b_id, b_id)
-                ).fetchone()
-
-                if is_quarantined or b_id.startswith("QUARANTINE-") or b_id.startswith("REPLAY-"):
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Cannot purchase '{item.name}': Batch {b_id} is quarantined by the AI Trust Layer due to cold-chain violation. Food safety circuit breaker is active."
-                    )
-
-                # Check if batch exists in batches table
-                b_exists = conn.execute("SELECT 1 FROM batches WHERE batch_id = ?", (b_id,)).fetchone()
-                if not b_exists:
-                    b_id = None  # Link to valid clean batch below
-
-            if not b_id:
-                keyword = item.name.split()[0].lower()
-                clean_batch = conn.execute(
-                    """
-                    SELECT b.batch_id FROM batches b
-                    WHERE LOWER(b.crop_name) LIKE ?
-                      AND b.batch_id NOT LIKE 'QUARANTINE%'
-                      AND b.batch_id NOT LIKE 'REPLAY%'
-                      AND NOT EXISTS (
-                          SELECT 1 FROM readings r WHERE r.batch_id = b.batch_id AND r.verdict IN ('QUARANTINED', 'ANOMALOUS')
-                      )
-                    ORDER BY b.created_at DESC LIMIT 1
-                    """,
-                    (f"%{keyword}%",)
-                ).fetchone()
-
-                if clean_batch:
-                    b_id = clean_batch["batch_id"]
-                else:
-                    any_clean = conn.execute(
-                        """
-                        SELECT b.batch_id FROM batches b
-                        WHERE b.batch_id NOT LIKE 'QUARANTINE%'
-                          AND b.batch_id NOT LIKE 'REPLAY%'
-                          AND NOT EXISTS (
-                              SELECT 1 FROM readings r WHERE r.batch_id = b.batch_id AND r.verdict IN ('QUARANTINED', 'ANOMALOUS')
-                          )
-                          AND NOT EXISTS (
-                              SELECT 1 FROM spoilage_incidents s WHERE s.batch_id = b.batch_id AND s.status IN ('BATCH_QUARANTINED', 'QUARANTINED')
-                          )
-                          AND NOT EXISTS (
-                              SELECT 1 FROM quarantine q JOIN readings r ON q.reading_id = r.id WHERE r.batch_id = b.batch_id
-                          )
-                        ORDER BY b.created_at DESC LIMIT 1
-                        """
-                    ).fetchone()
-                    if any_clean:
-                        b_id = any_clean["batch_id"]
-                    else:
-                        b_id = f"BATCH-CLEAN-{int(time.time())}"
-                        try:
-                            chain.register_batch(b_id, item.name, "Certified Organic Farm, Nashik", "2026-10-24", PARTICIPANT_ADDRESSES["farmer"])
-                        except Exception:
-                            pass
-                        conn.execute(
-                            "INSERT INTO batches (batch_id, crop_name, origin_farm, harvest_date, farmer_name) VALUES (?, ?, 'Certified Organic Farm, Nashik', '2026-10-24', 'Rahul Patil')",
-                            (b_id, item.name)
-                        )
-                        conn.execute(
-                            "INSERT INTO custody_events (batch_id, from_holder, to_holder, state, price_paise, tx_hash) VALUES (?, NULL, 'Rahul Patil', 'REGISTERED', 4000, ?)",
-                            (b_id, f"0x{uuid.uuid4().hex}")
-                        )
-
-            price_paise = int(item.price * item.quantity * 100)
-            from_holder = "Pune Fresh DarkStore Hub"
-            to_holder = f"Customer Home Delivery ({payload.delivery_address})"
-
-            # On-chain custody progression to SOLD
-            tx_hash = None
-            try:
-                if chain and hasattr(chain, "transfer_custody"):
-                    curr_chain_state = chain.get_batch_state(b_id) if hasattr(chain, "get_batch_state") else None
-                    if curr_chain_state == "REGISTERED":
-                        chain.transfer_custody(b_id, PARTICIPANT_ADDRESSES["logistics"], "IN_TRANSIT", price_paise)
-                        chain.transfer_custody(b_id, PARTICIPANT_ADDRESSES["retailer"], "IN_STORAGE", price_paise)
-                    elif curr_chain_state == "IN_TRANSIT":
-                        chain.transfer_custody(b_id, PARTICIPANT_ADDRESSES["retailer"], "IN_STORAGE", price_paise)
-
-                    onchain_tx = chain.transfer_custody(
-                        batch_id=b_id,
-                        to_address=PARTICIPANT_ADDRESSES.get("consumer", "0x90F79bf6EB2c4f870365E785982E1f101E93b906"),
-                        new_state="SOLD",
-                        price_paise=price_paise,
-                    )
-                    if onchain_tx:
-                        tx_hash = onchain_tx if onchain_tx.startswith("0x") else f"0x{onchain_tx}"
-            except Exception as e:
-                logger.warning("On-chain transfer to SOLD: %s", e)
-
-            if not tx_hash:
-                tx_hash = "0x" + hashlib.sha256(f"{b_id}:SOLD:{time.time()}".encode()).hexdigest()
-
-            conn.execute(
-                """
-                INSERT INTO custody_events (batch_id, from_holder, to_holder, state, price_paise, occurred_at, tx_hash)
-                VALUES (?, ?, ?, 'SOLD', ?, ?, ?)
-                """,
-                (b_id, from_holder, to_holder, price_paise, now_ts, tx_hash)
-            )
-
-            # Provision verified customer review
-            existing_rev = conn.execute("SELECT id FROM batch_reviews WHERE batch_id = ?", (b_id,)).fetchone()
-            if not existing_rev:
-                conn.execute(
-                    """
-                    INSERT INTO batch_reviews (batch_id, rating, comment, freshness_score, reviewer_address)
-                    VALUES (?, 5, 'Super fresh and sweet produce! Farm-to-doorstep traceability verified on blockchain.', 99, ?)
-                    """,
-                    (b_id, PARTICIPANT_ADDRESSES["consumer"])
-                )
-
-            processed_orders.append({"batchId": b_id, "name": item.name, "txHash": tx_hash})
-
-        conn.commit()
-
-        return {
-            "success": True,
-            "order_id": f"ORD-CUST-{int(time.time())}",
-            "items_processed": len(processed_orders),
-            "orders": processed_orders,
-            "total_amount": payload.total_amount,
-            "delivery_address": payload.delivery_address,
-            "message": "Order successfully placed and verified on-chain."
-        }
+        rows = conn.execute(
+            """
+            SELECT r.*, b.crop_name, b.origin_farm
+            FROM batch_reviews r
+            JOIN batches b ON r.batch_id = b.batch_id
+            ORDER BY r.id DESC
+            """
+        ).fetchall()
+        reviews = [
+            {
+                "id": f"rev-{r['id']}",
+                "batchId": r["batch_id"],
+                "cropName": r["crop_name"],
+                "origin": r["origin_farm"],
+                "author": "Consumer",
+                "date": format_local_timestamp(r["created_at"], "%Y-%m-%d"),
+                "comment": r["comment"],
+                "rating": int(r["rating"]),
+                "freshnessScore": r["freshness_score"],
+            }
+            for r in rows
+        ]
+        tot = len(reviews)
+        avg_r = round(sum(r["rating"] for r in reviews) / tot, 1) if tot else None
+        return {"totalReviews": tot, "averageRating": avg_r, "reviews": reviews}
     finally:
         conn.close()
 
 
+@router.get("/consumer/reviews")
+@router.get("/api/consumer/reviews")
+async def get_all_consumer_reviews():
+    return await run_db(_consumer_reviews_sync)
+
+
+def _consumer_wallet_and_txs_sync():
+    data = projection.get_role_wallet_and_transactions("consumer")
+    conn = get_connection()
+    try:
+        batches = conn.execute("SELECT batch_id FROM batches WHERE current_state = 'SOLD' ORDER BY created_at DESC LIMIT 30").fetchall()
+        scoped_details = {}
+        for b in batches:
+            tr = projection.get_batch_traceability_data(b["batch_id"], viewer_role="consumer")
+            if tr:
+                scoped_details[b["batch_id"]] = {
+                    "priceTrail": tr["priceTrail"],
+                    "spoilageReports": tr["spoilageReports"],
+                    "steps": tr["steps"],
+                }
+    finally:
+        conn.close()
+
+    for tx in data["transactions"]:
+        bid = tx.get("batchId")
+        if bid and bid in scoped_details:
+            tx["batchDetail"] = scoped_details[bid]
+    return data
+
+
+@router.get("/consumer/wallet")
+@router.get("/consumer/transactions")
+@router.get("/api/consumer/wallet")
+@router.get("/api/consumer/transactions")
+async def get_consumer_wallet_and_transactions():
+    return await run_db(_consumer_wallet_and_txs_sync)
+
+
+@router.get("/consumer/profile")
+@router.get("/api/consumer/profile")
+async def get_consumer_profile():
+    data = await run_db(projection.get_role_wallet_and_transactions, "consumer", 1)
+    return {
+        "name": "Consumer",
+        "role": "consumer",
+        "displayName": "Consumer",
+        "walletAddress": data["wallet"]["address"],
+        "balancePaise": data["wallet"]["balancePaise"],
+        "verified": True,
+    }

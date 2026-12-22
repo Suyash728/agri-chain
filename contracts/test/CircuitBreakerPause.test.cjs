@@ -14,7 +14,7 @@ describe("Smart Contract Circuit Breaker (Pausable)", function () {
     await productRegistry.waitForDeployment();
 
     const CustodyTransfer = await ethers.getContractFactory("CustodyTransfer");
-    custodyTransfer = await CustodyTransfer.deploy();
+    custodyTransfer = await CustodyTransfer.deploy(ethers.ZeroAddress);
     await custodyTransfer.waitForDeployment();
 
     const ColdChainMonitor = await ethers.getContractFactory("ColdChainMonitor");

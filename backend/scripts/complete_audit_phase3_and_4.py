@@ -4,18 +4,18 @@ Complete Phase 3 (Remaining Screenshots 06-12) & Phase 4 (Strategic Questions)
 Using local vLLM Qwen3-VL-8B-Thinking on http://127.0.0.1:8001
 """
 
-import os
 import json
 import base64
 import time
 import urllib.request
+import os
 from pathlib import Path
 from PIL import Image
 import io
 
-BASE_DIR = Path("/home/suyash/Projects/agri-chain")
+BASE_DIR = Path(__file__).resolve().parents[2]   # repo root, on any OS
 API_URL = "http://127.0.0.1:8001/v1/chat/completions"
-MODEL_ID = "/home/suyash/AI/models/qwen3-vl-8b-thinking-nvfp4"
+MODEL_ID = os.environ.get("LOCAL_LLM_MODEL", "/home/suyash/AI/models/qwen3-vl-8b-thinking-nvfp4")  # model name the local server expects
 
 def query_local_llm(prompt: str, system_prompt: str = "", max_tokens: int = 1500) -> str:
     messages = []

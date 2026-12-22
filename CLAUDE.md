@@ -1,255 +1,253 @@
-# CLAUDE.md — AgriChain Master System Context & Engineering Directive
+# CLAUDE.md — AgriChain Engineering Guide
 
-> **Welcome Claude Code.** This document is your comprehensive source of truth for the **AgriChain** codebase.
-> It defines the project philosophy, the 5-tier architecture, inviolable engineering constraints, the current active hardware sprint, and a mandatory audit directive for code stability, sensor precision, and supply-chain integration.
+The single, full guide to this codebase for Claude Code and other agents. Keep it current: when a change makes something here wrong, fix this file in the same commit.
+
+**Where everything else lives:**
+
+| File | Purpose |
+|---|---|
+| [`RULES.md`](RULES.md) | The short list of hard, non-negotiable constraints (summarised in §12). |
+| [`MEMORY.md`](MEMORY.md) | Dated log of decisions and changes: *why* things are the way they are. |
+| [`README.md`](README.md) | Human introduction and quick start. |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) / [`PRD.md`](PRD.md) | Architecture overview and product requirements, for people new to the project. |
+| [`DEPLOYMENT.md`](DEPLOYMENT.md) | Free-tier deployment (Render, Vercel, Supabase, Polygon Amoy). |
+| [`reports/CODEBASE_AUDIT_2026-11-18.md`](reports/CODEBASE_AUDIT_2026-11-18.md) | Verified test results, reproduced metrics, open defects. |
+| `AGENTS.md` | Pointer to this file for other agents. |
+| `docs/` | Hardware spec, breadboard guide, academic material (examiner/viva guides, proposal). `docs/archive/` is historical and unmaintained. |
 
 ---
 
-## 1. Master System Overview & Project Concept
+## 1. What AgriChain Is
 
-### 1.1 The Core Problems AgriChain Solves
-Traditional agricultural supply chains in India and developing economies suffer from two catastrophic points of failure:
-1. **Unaccountable Cold-Chain Spoilage & Quality Disputes**: Perishable crops (mangoes, tomatoes, strawberries, apples) travel through fragmented intermediaries (farmers, rural aggregators, reefer logistics, urban dark stores/mandis). When spoilage occurs (condensation rotting, thermal abuse, rough-road bruising, carton pilferage), each party blames the other because environmental data is either uncollected or easily falsified.
-2. **Invisible Intermediary Markups (Farmer Fair-Share Problem)**: Consumers pay ₹80–₹120/kg for produce, while the farmer who harvested it received only ₹15–₹20/kg. Intermediary price markups are completely opaque, preventing consumers from supporting fair trade.
+A farm-to-fork traceability platform for perishable produce in India. It targets two failures:
+1. **Spoilage disputes.** Produce passes through farmers, reefer logistics and dark stores. When it spoils, nobody can prove who was at fault, because condition data is missing or easy to fake.
+2. **Invisible markups.** Consumers pay ₹80–120/kg while the farmer gets ₹15–20/kg, and nobody can see where the difference went.
 
-### 1.2 The AgriChain Solution (5-Tier Architecture)
-AgriChain bridges physical hardware IoT telemetry to an on-chain EVM blockchain via an off-chain AI Pre-Chain Trust Layer:
+**How it works:** IoT sensors ride with the crate. A pre-chain **AI trust layer** checks every reading before it is anchored on an EVM chain. Custody transfers record each stage's price, so the consumer can see the real price trail.
+
+## 2. Architecture
 
 ```
-[ Physical ESP32 Hardware Node / Simulator ]
-         │ (UART Serial 115200 baud / Wi-Fi HTTP POST)
-         ▼
-[ FastAPI Backend (Port 8000) ] ──► [ Dual Storage: Supabase Cloud PostgreSQL / SQLite ]
-         │
-         ▼
-[ Pre-Chain AI Trust Layer (trust-layer/) ]
-   - Physical Bounds, Range & Plausibility Validation
-   - Haversine Velocity Checks & Rate-of-Change Boundaries
-   - 11-D Time-Series Feature Engineering
-   - Isolation Forest ML Anomaly Detection (F1 = 0.9722, Latency ~1.8ms)
-   - Cryptographic Replay Detection & SHA-256 Fingerprint Matching
-         │
-         ├── [ VALID & READY_FOR_ORACLE ]
-         │         │
-         │         ▼ (web3.py relayer / client MetaMask)
-         │   [ Modular Smart Contracts (Hardhat Port 8545 / Polygon Amoy) ]
-         │     ├── ProductRegistry.sol (Metadata, IPFS CID Anchoring, Circuit Breaker)
-         │     ├── CustodyTransfer.sol (Monotonic Lifecycle & Cumulative Price Trail)
-         │     ├── ColdChainMonitor.sol (Batched Writes — 52.71% Gas Reduction)
-         │     ├── PolicyConfig.sol (Crop Temperature / Humidity Thresholds)
-         │     └── AccessControlRoles.sol (OpenZeppelin Role-Based Access Control)
-         │
-         └── [ ANOMALOUS / TAMPERED / BREACHED ]
-                   │
-                   ▼
-             [ IsoLog SHA-256 Hash-Chained Quarantine Ledger ]
-
-         │
-         ▼
-[ Multi-Role React 18 Frontend (Port 3000) ]
-   Farmer | Logistics Partner | Dark Store GRN | Consumer Provenance | Admin | God Mode Hub
+[ ESP32 node (USB serial) / virtual simulator devices ]
+        │  hardware/monitor_live.py: two-phase flash sync, device ↔ batch link, durable outbox
+        ▼
+[ FastAPI backend :8000 ] ── access policy (backend/settings.py) ── Supabase PostgreSQL / SQLite
+        │
+        ├─► Rule-based sensor sanity & hash verification (telemetry router)
+        │
+        ├─► VALID / BREACH ─► web3.py relayer ─► contracts (Hardhat :8545 / Polygon Amoy)
+        │                       INRWalletLedger · ProductRegistry · CustodyTransfer · ColdChainMonitor · PolicyConfig
+        └─► device_telemetry (shocks, tamper, GPS, VOC per linked physical ESP32 node)
+        │
+        ▼
+[ React 18 + Vite + Tailwind :3000 ]  Farmer · Logistics Manager · Dark Store Manager · Consumer · Admin
 ```
 
----
+### Repository map
+| Path | Contents |
+|---|---|
+| `hardware/test_pentad/` | **Active** ESP32 firmware (USB serial, LittleFS, two-phase sync, hash chain). |
+| `hardware/esp32_firmware/` | Standalone Wi-Fi variant (HTTP POST, 10-slot queue). Not the focus. |
+| `hardware/monitor_live.py` | Host bridge and terminal dashboard. |
+| `hardware/simulate_esp32.py`, `simulator/simulate.py` | Simulators. Both support `--virtual`. |
+| `backend/` | FastAPI app, routers, Web3 relayer, IPFS, dual storage, IoT linking, access policy. |
+| `trust-layer/` | Validation pipeline, Isolation Forest, simulator and evaluation (147 tests). |
+| `contracts/` | Solidity 0.8.28 modular contracts, Hardhat tests (27), gas benchmark, deploy script. |
+| `frontend/` | Multi-role React UI (`frontend/DESIGN.md` is the design system). |
+| `reports/`, `docs/` | Audit report, hardware and academic documentation. |
 
-## 2. Active Engineering Mission: The Physical IoT Edge Node
+## 3. Current Focus: the Physical IoT Node
 
-### 2.1 What Suyash is Currently Working On
-The software ecosystem (smart contracts, FastAPI backend, AI trust pipeline, React frontend, and unified runner scripts) is fully built and operational. **The primary active focus is perfecting the physical ESP32 IoT edge sensing node and its seamless integration with the host system.**
+Hardware is the active sprint; the rest of the stack is built. The node must:
+- sample its sensors accurately;
+- buffer readings to flash while in transit;
+- hand everything to the PC without loss when plugged in;
+- feed the backend live, with every reading attributed to the right produce batch.
 
-Specifically, the device must:
-1. **Accurately Measure Environmental & Security Metrics**: Continuously sample all onboard sensors with high physical fidelity, mathematical baseline drift compensation, and robust noise filtering.
-2. **Buffer Telemetry Offline in Flash Memory (LittleFS)**: While the produce crate is in transit without an active PC link or cellular connection, the ESP32 must reliably buffer serialized telemetry records into onboard LittleFS flash memory without blocking sensing loops or exhausting storage blocks.
-3. **Synchronize & Transfer Records to Host on Connect**: When the ESP32 is plugged into the PC via USB (`/dev/ttyUSB0`), the host bridge (`hardware/monitor_live.py`) handshakes with the board, queries storage state, pulls all stored offline records without dropping packets, clears/resets the buffer safely, and switches into live 1 Hz streaming mode.
-4. **End-to-End Pipeline Ingestion**: The synchronized records (and ongoing live stream) must immediately flow into FastAPI endpoints (`POST /telemetry` and `POST /telemetry/batch`), execute the AI Trust Layer evaluation, anchor verified condition batches on the blockchain, and update the supply chain frontend in real time.
+**Status (2026-11-20):** all four are implemented and tested on real hardware (§4–§6). The physical sensors still need tuning (§14).
 
----
+## 4. ESP32 Node (`hardware/test_pentad/src/main.cpp`)
 
-## 3. Physical Hardware Specification & Sensor Pinout
+### 4.1 Pinout (ESP32 DevKit v1, 30-pin)
+| Subsystem | Part | Pin | Notes |
+|---|---|---|---|
+| Temp / humidity | DHT11/DHT22 | GPIO 4 | 4.7 kΩ pull-up to 3.3 V. |
+| Gas (VOC / rot) | MQ-135 | GPIO 34 (ADC1_CH6) | 5 V heater; AOUT through a 10 kΩ series / 20 kΩ shunt divider (gain 1.5). |
+| Shock | SW-420 | GPIO 32 (IRQ) | `INPUT_PULLUP`, falling-edge ISR; edges within 200 ms count as one impact. Sensitivity is set by the trim pot. |
+| Lid tamper | GL5528 LDR | GPIO 35 (ADC1_CH7) | 10 kΩ pull-down. Tamper latches above ADC 2500 and clears below 2200. |
+| GPS | u-blox NEO-6M | RX2 GPIO 16 / TX2 GPIO 17 | 9600 8N1, TinyGPSPlus, non-blocking. |
+| Storage | SPI flash | — | LittleFS 1.4 MB partition. |
+| Status LED | onboard | GPIO 2 | Pulses on new shock / tamper (non-blocking). |
 
-### 3.1 Hardware Topology & ESP32 Pin Allocation
-The physical node is built on an **ESP32 DevKit v1 (30-pin, ESP-WROOM-32)**:
+> **ADC rule:** analog inputs must stay on ADC1 (GPIO 34/35). ADC2 pins (0, 2, 4, 12–15, 25–27) conflict with Wi-Fi.
 
-| Subsystem | Sensor / Module | ESP32 Pin | Signal Type | Electrical Notes & Circuit Design |
-| :--- | :--- | :--- | :--- | :--- |
-| **Microclimate** | DHT11 / DHT22 | `GPIO 4` | Digital 1-Wire | Requires $4.7\text{k}\Omega$ pull-up to 3.3V rail. Measures Temp (°C) and Humidity (% RH). |
-| **Gas E-Nose (Rot/VOC)** | MQ-135 | `GPIO 34` | Analog (ADC1_CH6) | **Strict ADC1 rule.** Heater powered by 5V rail. Analog out routed through a $10\text{k}\Omega$ series / $20\text{k}\Omega$ shunt voltage divider (gain = 1.5, scaling 5.0V to 3.33V). |
-| **Mechanical Shock** | SW-420 | `GPIO 32` | Digital IRQ | Configured with `INPUT_PULLUP`, attached to hardware falling-edge interrupt (`onShockISR`) with a 25ms debounce latch. |
-| **Optical Anti-Tamper**| GL5528 CdS LDR | `GPIO 35` | Analog (ADC1_CH7) | **Strict ADC1 rule.** $10\text{k}\Omega$ pull-down resistor to GND. Sealed crate ($<1\text{ lux}$) reads near 0V; opened lid ($>150\text{ lux}$) signals crate breach. |
-| **Highway Geolocation**| u-blox NEO-6M GPS | `GPIO 16` (RX2)<br>`GPIO 17` (TX2) | Hardware UART2 | 9600 baud, 8N1. Non-blocking stream ingestion via TinyGPSPlus. ESP32 RX2 connects to GPS TX; TX2 connects to GPS RX. |
-| **Offline Storage** | Winbond SPI Flash | Onboard SPI | LittleFS | 1.4 MB dedicated filesystem partition (`/agrichain_log.jsonl` and `/agrichain_count.bin`). |
-| **Edge Crypto Engine** | Hardware mbedTLS | Silicon | SHA-256 Engine | Sub-millisecond continuous hash-chain calculation producing 16-hex compact fingerprints. |
-| **Status Beacon** | Onboard LED | `GPIO 2` | Digital Out | Pulses on physical impact shocks or optical tamper breach. |
+### 4.2 Measurements
+- **Dew point (Magnus-Tetens):** α = 17.27T/(237.7+T) + ln(H/100), T_dew = 237.7α/(17.27−α). A condensation margin below 2 °C is flagged.
+- **MQ-135:**
+  - V_RL = 1.5 × V_pin and Rs = R_L(5.0 − V_RL)/V_RL. V_pin comes from `analogReadMilliVolts()`, averaged over 32 samples across one 50 Hz period.
+  - Compensation: C_th = (1.385 − 0.0152T + 0.00011T²)(1.133 − 0.00205H), and ratio = Rs / (R0·C_th).
+  - CO₂ = 400 + 110.47·ratio^−2.862 (MQ-135 can't measure absolute CO₂), NH₃ = 102.20·ratio^−2.473, alcohol = 77.255·ratio^−3.180.
+  - `gas_sat` is set at the ~3.1 V ADC ceiling.
+- **R0 calibration:** `CMD:CAL_R0`, or `monitor_live.py --calibrate-r0` in clean air after warm-up. It stores R0 = mean(Rs/C_th)/3.6. `CAL_R0:<kΩ>` restores a value and `CAL_R0:RESET` erases it. Packets carry `gas_cal`, and the host forwards VOC (alcohol ppm) **only** when `gas_cal` is true.
 
-> [!CAUTION]
-> **Inviolable ESP32 ADC Rule**: Never use ADC2 pins (GPIO 0, 2, 4, 12, 13, 14, 15, 25, 26, 27) for analog sensing. ADC2 is shared with the Wi-Fi baseband and causes hardware crashes or read corruption. All analog inputs **must remain on ADC1 (GPIO 34 and GPIO 35)**.
+### 4.3 Hash chain
+Only stored records extend the chain: h_i = SHA-256(h_{i−1} ‖ "|" ‖ body_i), where body_i is the record's exact JSON up to `,"prev":"<16 hex>","hash":"<64 hex>"}`.
+- **Genesis** is SHA-256("").
+- **Live packets** carry the hash they would have if stored.
+- **Boot recovery:** the head is recovered from the last stored record, or from `/agrichain_chain.bin` when the log is empty.
+- **Host check:** the host verifies every sync, reporting *gaps* (deleted on device) versus *tampered* (content changed). It keeps the last head in `hardware/transit_logs/chain_state.json`.
+- **Limit:** the chain is unkeyed. It catches corruption, edits and deletions, but it is not a device signature; that would need an HMAC key in eFuse/NVS.
 
----
+### 4.4 Storage and serial protocol (115200 baud)
+- **Storage:** two 175 KB log segments (`/agrichain_log.jsonl` plus `.old.jsonl`) give a 350 KB ceiling, with a 200 KB free-space guard. Rotation drops only the oldest segment. The filesystem is never silently formatted; a failed mount prints `STORAGE_ERROR:MOUNT_FAILED_REFORMATTING`. Record counts come from scanning the log at boot, and `/agrichain_boot.bin` holds a boot counter.
+- **Logging cadence:** every 10 s, plus immediately on a new shock or on the lid's rising edge.
+- **Record fields:** `boot`, `up_ms`, `ts` (unix seconds, 0 = unknown), `ts_src` (`gps`/`host`/`none`), `shock_delta`, `tamper`, `dht_ok`, `gas_*`, `prev`, `hash`.
+- **Live stream:** `JSON:{...}` every 1 s.
 
-## 4. Embedded Firmware Science & Algorithms (`hardware/test_pentad/src/main.cpp`)
+Commands:
 
-### 4.1 Magnus-Tetens Dew Point & Condensation Margin
-Condensation is the primary vector for fungal growth and post-harvest rot. Firmware computes:
-$$\alpha(T, H) = \frac{17.27 \times T}{237.7 + T} + \ln\left(\frac{H}{100.0}\right)$$
-$$T_{\text{dew}} = \frac{237.7 \times \alpha}{17.27 - \alpha}$$
-$$\text{Condensation Margin} = T_{\text{surface}} - T_{\text{dew}}$$
-- When $\text{Margin} < 2.0^\circ\text{C}$, moisture begins precipitating onto produce skins, triggering immediate condensation alerts.
+| Command | Reply / effect |
+|---|---|
+| `CMD:STATUS` | `STATUS:{records, bytes, free_kb, uptime, up_ms, boot, ts, ts_src, shocks, pending_ack, gas_cal, r0, warmup, head}` |
+| `CMD:TIME:<unix>` | Sets the wall clock; GPS UTC takes over once locked. Replies `TIME:OK:<t>:<src>` or `TIME:REJECTED`. |
+| `CMD:SYNC` / `CMD:DUMP` | **Does not clear.** Sends `OFFLINE_DUMP_START:N`, then N × `OFFLINE_JSON:{...}`, then `OFFLINE_DUMP_COMPLETE:N`. |
+| `CMD:ACK:<N>` | Deletes exactly the dumped records and keeps newer ones. Replies `OFFLINE_SYNC_COMPLETE:OK`, or `OFFLINE_ACK_REJECTED:<NO_PENDING_DUMP\|STALE\|COUNT_MISMATCH:n\|BAD_FORMAT\|COMPACT_FAILED>`. |
+| `CMD:CLEAR` | Deletes all log segments → `OFFLINE_BUFFER_CLEARED:OK`. |
+| `CMD:PAUSE` / `CMD:RESUME` | Toggles the live stream (sampling continues). |
+| `CMD:CAL_R0[:<kΩ>\|:RESET]` | MQ-135 calibration (§4.2). |
 
-### 4.2 Hygrothermally Compensated Gas Sensing (MQ-135)
-Chemiresistive $\text{SnO}_2$ sensors drift significantly with ambient temperature and humidity. To prevent false spoilage alarms, firmware applies a two-variable polynomial compensation factor:
-$$C_{\text{th}}(T, H) = (1.385 - 0.0152T + 0.00011T^2) \times (1.133 - 0.00205H)$$
-$$R_s = R_L \times \left(\frac{3.3 - V_{\text{RL}}}{V_{\text{RL}}}\right), \quad \text{Ratio} = \frac{R_s}{R_0 \times C_{\text{th}}(T, H)}$$
-$$\text{CO}_2\text{ ppm} = 110.47 \times (\text{Ratio})^{-2.862}, \quad \text{NH}_3\text{ ppm} = 102.20 \times (\text{Ratio})^{-2.473}$$
-$$\text{Ethanol/Alcohol ppm} = 77.255 \times (\text{Ratio})^{-3.180}$$
+Lines over 128 characters are discarded whole (`CMD_REJECTED:TOO_LONG`).
 
-### 4.3 Hardware SHA-256 Hash Chaining
-To prevent telemetry tampering or injection between edge sampling and host transmission, the firmware maintains a continuous cryptographic hash chain:
-$$h_i = \text{SHA-256}\left(h_{i-1} \parallel \text{cycle} \parallel T \parallel H \parallel V_{\text{gas}} \parallel \text{shocks} \parallel \text{lux}\right)$$
-The first 16 characters of $h_i$ are transmitted as a compact fingerprint in every packet and stored in LittleFS.
+## 5. Host Bridge (`hardware/monitor_live.py`)
+1. **Connect without resetting.** pyserial's default DTR+RTS are left alone, so the board's uptime and clock survive the plug-in. The port is auto-detected by USB vendor ID: CP210x, CH340/CH9102, FTDI or Espressif native (`COMx` on Windows, `/dev/ttyUSB0`/`ttyACM0` on Linux). `--port` overrides it. Permission (`uucp`/`dialout`), port-busy (Windows "Access is denied") and missing-device errors are explained. A USB disconnect triggers a reconnect every 2 s.
+2. **Find the batch.** The monitor registers the device and gets its batch link from the backend (§6). The fallback order is `--batch`, then the cached link.
+3. **Two-phase sync, on connect and on `[S]`:**
+   - `STATUS` (clock anchor) → `TIME` → `SYNC`;
+   - the raw lines are written byte-for-byte and fsync'd to `hardware/transit_logs/transit_dump_<ts>.jsonl`, with a `.meta.json` alongside;
+   - `ACK:<n>` is sent only if the counts match.
 
-### 4.4 LittleFS Ring Buffer & Wire Protocol
-- **Storage Boundaries**: Safe ceiling of 350 KB with a 200 KB reserve guard. Auto-rotates if storage approaches capacity.
-- **Serial Wire Protocol (115200 baud)**:
-  - Live Stream: Emits `JSON:{...}\n` every 1000ms.
-  - PC Commands Received:
-    - `CMD:STATUS` $\rightarrow$ replies with `STATUS:{"records":N,"bytes":B,"free_kb":K,"uptime":U,"shocks":S,...}`
-    - `CMD:SYNC` $\rightarrow$ dumps all records line-by-line as `OFFLINE_JSON:{...}\n`, then clears flash and emits `OFFLINE_SYNC_COMPLETE:OK`.
-    - `CMD:CLEAR` $\rightarrow$ formats LittleFS storage and emits `OFFLINE_BUFFER_CLEARED:OK`.
-    - `CMD:PAUSE` / `CMD:RESUME` $\rightarrow$ toggles live JSON streaming without halting sensor acquisition.
+   Timestamps come from the record's `ts`, else the same-boot uptime anchor, else `None`.
+4. **Durable outbox.** Synced readings are queued in `hardware/transit_logs/outbox/` and POSTed to `/telemetry/batch` in chunks of 25, retried every 15 s.
+   - HTTP 401/403/503 means a key problem, so the batch is kept and retried.
+   - Any other 4xx moves the batch to `.rejected`.
+   - Live `/telemetry` pauses while a backlog uploads, so order is preserved.
+5. **Backend mapping:**
+   - `tamper_status` is `TAMPER_OPENED`, `SHOCK_DETECTED` or `SEALED`.
+   - It also sends `shocks`, `shock_delta`, `tamper`, `gps_fix`, `light_lux` and `source`.
+   - VOC is sent only when calibrated.
+   - Coordinates are the current or last fix, never invented.
+6. **Keys** (read with `termios` on Linux/macOS and `msvcrt` on Windows):
+   - `[P]` pauses or resumes; `[S]` syncs; `[C]` clears flash (press twice).
+   - `[M]` opens Maps; `[Q]` quits.
+   - `[B]` opens the batch picker: `1-9` links, `N/P` pages, `U` unlinks, `B/X/Esc` closes.
+7. **Flags and calibration:** `--backend`, `--device-key`, `--device-id`, `--port`, `--skip-sync`, `--clear`, `--batch`, `--calibrate-r0`, `--reset-r0`. The env vars `AGRICHAIN_BACKEND_URL` and `AGRICHAIN_DEVICE_KEY` set the same things.
 
----
+## 6. IoT Device ↔ Batch Linking (`backend/iot.py`, `backend/routers/devices.py`)
+- **One batch at a time.** A sensor reports to one batch, chosen by an operator. On the website, use Logistics → Shipment Tracking (*Manage Sensors*, *Link sensor*) or Dark Store → Incoming Deliveries (*Manage Sensors*, or the sensor card in delivery details). In the terminal, use the monitor's `[B]` picker. Both write the same link, and the monitor polls it every 5 s.
+- **Offline records go to the batch linked at sync time.** Before switching batches, the monitor syncs flash to the **old** batch, even with `--skip-sync`. While unlinked, records wait in `outbox/unassigned/` and go to the next batch linked.
+- **Dated link history** (`device_assignments`) allows time-window allocation later without migration.
+- **Tables:** `iot_devices`, `device_assignments`, `device_telemetry`. A system reset clears links and device telemetry but keeps devices.
+- **Only explicitly registered devices are tracked**, so ordinary simulator runs (`DEV-<batch>`) and God Mode inject behave as before.
+- **API:** `GET /devices` · `POST /devices/register` (device key in production) · `GET /devices/{id}/assignment` · `POST /devices/{id}/assign {batch_id}` (returns warnings) · `POST /devices/{id}/unassign` · `GET /devices/{id}/history` · `GET /iot/assignable-batches` · `GET /batches/{id}/iot`. `/logistics/shipments` and `/darkstore/inbound` carry an `iot` object and use the linked sensor's temperature and GPS.
+- **Virtual devices:** `simulator/simulate.py --virtual [SIM-01]` and `hardware/simulate_esp32.py --virtual SIM-02`. The seed data links `SIM-01` to `BAT-APL-903`.
 
-## 5. Host Bridge & Mission Control (`hardware/monitor_live.py`)
+## 7. Backend (`backend/`)
+- **App:** Async FastAPI (`backend/main.py`) with routers `common`, `telemetry`, `batches`, `farmer`, `logistics`, `darkstore`, `consumer`, `admin`, and `devices`. Docs are at `/docs`.
+- **Write-through projection (`projection.py`, `db.py`):** SQLite runs in `WAL` mode with composite indexes (PostgreSQL when `DATABASE_URL` is set). Mutating calls execute real EVM transactions via `chain.py`, decode events from receipts, and atomically update `role_wallets`, `batches`, `custody_events`, `wallet_transactions`, and `spoilage_reports`. `GET` endpoints read strictly from indexed SQL (P99 < 40 ms locally) without N+1 RPC loops.
+- **Single-entity roles (`common.py`):** Five canonical roles (`admin`, `farmer`, `logistics`, `darkstore`, `consumer`), mapped on local Hardhat (`chainId == 31337`) to accounts `#0`–`#4`.
+- **Access policy (`settings.py`):** `APP_ENV=production` turns on a CORS allow-list, requires `X-Device-Key` for telemetry/device registration, and requires `X-Admin-Token` for reset/seed/admin writes.
+- **Times:** stored in UTC, shown in `APP_TIMEZONE` (default Asia/Kolkata) through `common.format_local_timestamp`.
+- **Role-scoped price trail (`GET /api/batches/{id}/traceability?role=...`):** Farmer and Admin see the full waterfall (`Farmer -> Logistics Manager -> Dark Store Manager -> Consumer`) plus spoilage deductions; Logistics/Dark Store see their own procurement/selling cashflows; Consumer sees final retail price, Farmer share, and spoilage remarks.
 
-The host Python script connects to `/dev/ttyUSB0` at 115200 baud and orchestrates:
-1. **Settled Bootloader Handshake**: Toggles DTR/RTS cleanly and flushes bootloader garbage without hanging.
-2. **Automatic LittleFS Sync**: On launch, queries `CMD:STATUS`. If stored records exist, queries `CMD:SYNC`, writes them to `hardware/transit_logs/transit_dump_<timestamp>.jsonl`, and posts them via HTTP to `http://localhost:8000/telemetry/batch`.
-3. **Rich Real-Time Dashboard**: Displays a split-column terminal layout:
-   - Header with Port, Uptime, Flash Record Count, and Active Produce Batch ID.
-   - Sensor Diagnostics Table (Microclimate, Gas E-Nose, SW-420 Shock, Optical Tamper, NEO-6M GPS, Flash Buffer, AI Trust Status).
-   - Event Ledger with real-time anomaly tags and terminal audio bells (`\a` for shocks, `\a\a` for optical light breaches).
-4. **Interactive Keyboard Controls**:
-   - `[P]`: Pause/Resume live serial stream.
-   - `[S]`: Manually trigger LittleFS flash synchronization.
-   - `[C]`: Format/Clear onboard flash storage.
-   - `[M]`: Open current GPS coordinates in Google Maps.
-   - `[B]`: Cycle active produce lot preset (`BAT-MGO-701`, `BAT-TOM-802`, `BAT-APL-903`, etc.).
-   - `[Q]`: Clean shutdown releasing serial port.
+## 8. Contracts (`contracts/`)
+- **Contracts:** `INRWalletLedger`, `ProductRegistry`, `CustodyTransfer`, `ColdChainMonitor`, `PolicyConfig`, and `AccessControlRoles` (OpenZeppelin `AccessControl`, `Pausable`, `ReentrancyGuard`, `SafeCast`).
+- **Compiler:** solc 0.8.28 (`pragma ^0.8.20`).
+- **Integer-only on-chain:** `pricePaise` (`uint256`), `deductionBps` (`uint16`), and `tempDeciC` (`int256`).
+- **On-chain INR wallets & spoilage:** `CustodyTransfer.transferCustody` atomically settles `INRWalletLedger` balances between buyer and seller. `CustodyTransfer.reportSpoilage` stores an immutable `SpoilageRecord` and degrades `activePricePaise` on-chain.
+- **Physical IoT anchor:** `ColdChainMonitor.anchorHardwareBatch` anchors ESP32 SHA-256 `recordHash` and sensor metrics on-chain.
 
----
+## 10. Frontend (`frontend/`)
+- **Stack:** React 18 + Vite + Tailwind + `lucide-react` + `ethers` v6. Single-entity role portals sit under `Farmer/`, `Logistic_Partner/`, `Dark_Store/`, and `Consumer/`; `components/` holds the 3-page Admin portal (`Blockchain Explorer`, `Contracts & Visualizer`, `Seed & Full Reset`), wallet connector, and shared modals.
+- **No legacy bloat:** `GodModeHub`, `Demo Lab` (`/demo/*`), `Farm Quality and Certification`, `AI Trust & Telemetry` simulators, `Blockchain Verification` (Dark Store), and duplicate Consumer pages were removed during Stages 0–5.
+- **QR deep-linking:** Farmer QR codes encode `/consumer/trace?batch=<batchId>`, handled directly by `App.jsx` -> `ConsumerApp` -> `OriginQRTraceView`.
+- **API base:** `VITE_API_BASE_URL`, falling back to `http://<host>:8000`. Contract addresses come from `src/utils/modular-deployments.json`, or from the `VITE_*_ADDRESS` overrides.
+- **Live-data rule:** Never render hard-coded or random values as if they were live data. Use real data or explicit empty states.
+- **Browser storage:** use `src/utils/storage.js` (`storageGet` / `storageSet` / `storageRemove` / `storageKeys`), never `localStorage` directly.
 
-## 6. Comprehensive Codebase Audit Directive for Claude Code
+## 11. Physical Hardware & Seeding
+- **On-chain seeding (Admin panel):** `POST /api/admin/seed` and `POST /api/admin/reset` execute real Solidity transactions (`ProductRegistry`, `CustodyTransfer`, `INRWalletLedger`) and sync the SQLite WAL projection.
+- **Physical ESP32 (`hardware/test_pentad` + `hardware/monitor_live.py`):** Minimal device registration and batch linking are preserved in Logistics (`Transit & Custody`) for real hardware readings.
 
-Claude Code, you are instructed to perform a rigorous, multi-tiered stability and accuracy audit across every layer of the AgriChain codebase. Use the following checklist to guide your inspections and improvements:
+## 12. Hard Rules (full text in [`RULES.md`](RULES.md))
+1. Money is integer paise everywhere. Convert to rupees only when formatting in React.
+2. Temperature is integer deci-°C on-chain and in comparisons.
+3. Persist every telemetry packet before AI validation.
+4. Custody moves forward only: `REGISTERED → IN_TRANSIT → IN_STORAGE → AT_RETAIL → SOLD`.
+5. Don't restyle the frontend or add UI libraries; small additions only as above.
+6. Commits use `[scope] description`. Never commit `.env`, `node_modules/`, `.venv/` or `*.db`.
+7. **Never test against the real `.env`.** It points at Supabase and a live chain (see §13.3).
 
-### Audit Tier 1: Embedded Firmware (`hardware/test_pentad/src/main.cpp`)
-- [ ] **Watchdog & Timing Stability**: Verify that no blocking calls (`delay()`) stall the main execution loop. Ensure TinyGPSPlus character encoding happens on every loop iteration to prevent serial FIFO buffer overruns.
-- [ ] **ADC Calibration & Noise**: Check if analog averaging (16x oversampling) is sufficient. Verify voltage conversion math for 12-bit ADC (`4095.0f`) with 11dB attenuation.
-- [ ] **LittleFS Reliability & Wear Leveling**: Inspect `initStorage()`, `appendStorageRecord()`, and `dumpStorageRecords()`. Ensure that file handles are always cleanly closed, even during power loss. Check that `saveRecordCount()` does not cause excessive flash sector wear.
-- [ ] **Serial Protocol Robustness**: Audit `checkIncomingSerial()` and `executeCommand()`. Ensure buffer overflow protection on command strings and clean string termination.
+## 13. Commands
 
-### Audit Tier 2: Host Serial Bridge (`hardware/monitor_live.py`)
-- [ ] **Serial Port Exception Handling**: Ensure the serial connection handles abrupt physical disconnects, reconnects, and permission errors (`/dev/ttyUSB0`) gracefully without unhandled tracebacks.
-- [ ] **Thread Safety**: Audit `telemetry_queue`, `cmd_queue`, and `backend_state`. Ensure that GUI updates in `with Live(...)` never block on network requests to FastAPI.
-- [ ] **Batch Forwarding Parity**: Verify that records synced from flash are mapped into the exact schema expected by `POST /telemetry/batch` in `backend/routers/telemetry.py`.
-
-### Audit Tier 3: FastAPI Backend & AI Trust Layer (`backend/`, `trust-layer/`)
-- [ ] **Pre-Validation Persistence Rule**: Verify that every reading sent to `POST /telemetry` or `POST /telemetry/batch` is written to the `readings` table with status `'PENDING'` *before* AI validation executes (RULES.md §3).
-- [ ] **Isolation Forest Model Health**: Verify that `trust-layer/` models load reliably, handle cold-start conditions gracefully, and accurately detect all 7 simulated fault categories (temp spike, humidity spike, GPS teleportation, timestamp drift, replay attack, gap, composite).
-- [ ] **Database Concurrency**: Check that SQLite connection handling (`check_same_thread=False` and WAL mode) does not suffer from database lock contention when rapid 1 Hz batches arrive.
-- [ ] **Dual-Storage Reliability**: Verify that Supabase PostgreSQL connection falls back smoothly to local SQLite if internet access drops.
-
-### Audit Tier 4: Smart Contracts (`contracts/`)
-- [ ] **Strict Integer Representation**: Confirm that prices are strictly integer paise (`uint256 pricePaise`) and temperatures are strictly integer deci-celsius (`int256 tempDeciC`). Confirm no floating-point math exists anywhere on-chain (RULES.md §2).
-- [ ] **Monotonic Custody State Machine**: Verify `CustodyTransfer.sol` enforces forward-only progression (`REGISTERED → IN_TRANSIT → IN_STORAGE → AT_RETAIL → SOLD`) and blocks backward transitions.
-- [ ] **Pausable Circuit Breakers**: Ensure emergency pause mechanisms lock mutations while preserving read-only queries during security audits.
-- [ ] **Gas Efficiency**: Verify that `ColdChainMonitor.recordConditionsBatch` executes within expected gas limits (benchmark target: >50% savings over individual writes).
-
-### Audit Tier 5: Multi-Role React Frontend (`frontend/`)
-- [ ] **Style Lock & Zero Library Additions**: Do not add Redux, Zustand, React Router, or modify Tailwind palettes (RULES.md §1 & §6).
-- [ ] **Live UI Feedback for Physical Breaches**: Ensure that when the ESP32 reports a shock (`shocks > 0`) or an optical tamper (`tamper_status == 'TAMPERED'`), the Logistics transit dashboard, Dark Store GRN gate, and Consumer provenance views display immediate visual warning badges.
-
----
-
-## 7. Strict Inviolable System Rules (Non-Negotiable)
-
-1. **Money is Always Integer Paise**:
-   $$1\text{ INR} = 100\text{ paise}$$
-   All financial fields (`price_paise`, `stage_price_paise`) in Solidity, Python, and SQL must be integers. Rupee conversion happens strictly at final string formatting in React: `(price_paise / 100).toFixed(2)`.
-2. **Temperature is Always Integer Deci-Celsius On-Chain**:
-   $$24.5^\circ\text{C} \longrightarrow 245\text{ deci-}^\circ\text{C}, \quad -2.0^\circ\text{C} \longrightarrow -20\text{ deci-}^\circ\text{C}$$
-3. **Persistence Before Validation**:
-   Every incoming telemetry packet must be written to the database before the AI evaluation executes. Dropping raw packets violates the audit trail.
-4. **Monotonic Custody Transitions**:
-   $$\text{REGISTERED} \longrightarrow \text{IN\_TRANSIT} \longrightarrow \text{IN\_STORAGE} \longrightarrow \text{AT\_RETAIL} \longrightarrow \text{SOLD}$$
-   Transitions can only advance forward. No backward transitions are permitted.
-5. **Frontend Wire-Only Rule**:
-   `frontend/` is a finished design. Never replace Tailwind utility classes or recreate views. Replace mock imports only with `fetch()` returning identical JSON shapes.
-6. **Commit Format**:
-   Always format git commits as `[scope] description` (e.g., `[hardware] optimize littlefs flash sync`, `[backend] fix telemetry batch ingestion`). Never commit `.env`, `node_modules/`, `.venv/`, or `*.db`.
-
----
-
-## 8. Development Commands & Operational Guide
-
-### 8.1 Unified Full-Stack Launchers (Post-Installation)
+### 13.1 Run the stack
 ```bash
-# Linux / macOS (all-in-one orchestrator)
-./run.sh [--no-browser] [--simulator] [--no-seed] [--kill-ports]
-
-# Windows (Command Prompt)
-run.bat
-
-# Windows (PowerShell)
-.\run.ps1
-
-# Direct Python Launcher
-python run.py
+./run.sh [--no-browser] [--simulator] [--no-seed] [--kill-ports]   # Windows: run.bat or .\run.ps1 · any OS: python run.py
 ```
+> [!WARNING]
+> `run.py` seeds with `TRUNCATE` and binds ports 3000 and 8000 to `0.0.0.0` (your whole LAN). With the repo `.env` (`DATABASE_URL` = Supabase) that **wipes the Supabase tables** on every launch. Use `--no-seed`, or `DATABASE_URL= python run.py` to run on local SQLite.
 
-### 8.2 Physical Hardware Tooling (PlatformIO & Monitor)
+### 13.2 Hardware
 ```bash
-# 1. Build ESP32 firmware
-pio run -d hardware/test_pentad
-
-# 2. Flash firmware to ESP32 DevKit
-pio run -d hardware/test_pentad -t upload --upload-port /dev/ttyUSB0
-
-# 3. Launch Mission Control Dashboard with LittleFS Sync
-./run_monitor.sh [--skip-sync] [--clear] [--batch BAT-MGO-701]
-# Or directly via Python:
-.venv/bin/python hardware/monitor_live.py --batch BAT-MGO-701
+.venv/bin/pip install -r hardware/requirements.txt                          # pyserial, rich, platformio
+.venv/bin/pio run -d hardware/test_pentad                                   # build
+.venv/bin/pio run -d hardware/test_pentad -t upload [--upload-port /dev/ttyUSB0]   # port auto-detected
+./run_monitor.sh [--port P] [--skip-sync] [--clear] [--batch BAT-APL-903] # monitor + sync (Windows: run_monitor.bat)
+.venv/bin/python hardware/monitor_live.py --calibrate-r0                    # MQ-135, once, clean air
 ```
+On Windows use `.venv\Scripts\...` instead of `.venv/bin/...`; the ESP32 is a `COMx` port.
 
-### 8.3 Subsystem Test Suites
+### 13.3 Tests (isolated, so nothing touches Supabase or a real chain)
 ```bash
-# 1. Smart Contract Test Suite (22 passing)
-cd contracts && npx hardhat test
-
-# 2. AI Trust Layer Test Suite (147 passing)
-.venv/bin/pytest trust-layer/tests/
-
-# 3. Full 10-Phase Capstone System Verification
-.venv/bin/python backend/scripts/verify_final_system.py
+cd contracts && npx hardhat test                                            # 22 passing, in-process chain
+cp backend/agrichain.db /tmp/tl.db && SQLITE_DB_PATH=/tmp/tl.db .venv/bin/pytest trust-layer/tests/   # 147 passing
+#   (the suite rewrites trust-layer/reports/figures/benchmark_summary.*; restore with git checkout)
+cd contracts && npx hardhat run scripts/benchmark_gas.cjs                   # regenerates contracts/reports/gas_benchmark.*
 ```
+Full-stack checks (`backend/scripts/verify_final_system.py`, UI crawls) need a running backend. Use the isolated recipe in the audit report §6: scratch copies of `backend/`, `trust-layer/` and `contracts/`, a scratch Hardhat node, `DATABASE_URL=` and a SQLite copy.
 
----
+### 13.4 Windows 10/11 portability
+Every `.sh` launcher has a `.bat` twin: `run.sh`/`run.bat`, `run_monitor.sh`/`run_monitor.bat`, and the `hardware/` copies, which delegate to the root ones. `run.ps1` also exists. Keep these rules when changing code:
+- **Shared Python lookup.** The `.bat` files find Python through `scripts/windows/find_python.bat`: `.venv`, `venv`, `py -3`, then `python`. Each candidate is actually run, because Windows 11's Store `python` alias is a stub. Python 3.10+ is required.
+- **Line endings.** `.gitattributes` pins `*.bat`/`*.cmd`/`*.ps1` to CRLF and `*.sh` to LF; don't override this.
+- **Text files.** Always pass `encoding="utf-8"` to `open()`, because Windows defaults to cp1252. `run.py` sets `PYTHONUTF8=1` for its child processes, since their log files would otherwise be cp1252.
+- **POSIX-only APIs.** Guard `termios`, `tty`, `select` on stdin, `fcntl`, `os.setsid`/`killpg` and `signal.SIGKILL` behind `sys.platform != "win32"`, with a Windows branch (`msvcrt`, `CREATE_NEW_PROCESS_GROUP`, `taskkill /T`).
+- **Paths and files.** Use `pathlib`/`os.path.join`, never hardcoded `/home/...`, `/tmp` or `/dev/tty*`. Replace files with `os.replace`, not `os.rename`. No `:` in generated filenames.
+- **How it was verified (2026-11-29):** under Wine with the official Windows CPython 3.12 build, the trust-layer suite passes (147/147). The backend also passes `verify_final_system.py` and the 52-endpoint GET sweep, and the `.bat` launchers and the monitor's Windows paths were exercised. It has not been tested on physical Windows hardware with the ESP32 attached.
 
-## 9. Key File Navigation Index
+## 14. Status and Open Issues (2026-11-20)
+**Done and verified:**
+- Firmware: two-phase sync, rotation, device clock, hash chain, MQ-135 math and calibration.
+- Host bridge: sync, outbox, reconnect, batch linking.
+- Production access policy and the deploy config.
+- An end-to-end dashboard pass: 31 desktop and 15 mobile screens, plus the UI journey from farmer to consumer.
+- Honest price trail, ledger, timestamps, ratings and KPIs.
 
-- **Firmware Source**: [`hardware/test_pentad/src/main.cpp`](file:///home/suyash/Projects/agri-chain/hardware/test_pentad/src/main.cpp)
-- **Firmware Config**: [`hardware/test_pentad/platformio.ini`](file:///home/suyash/Projects/agri-chain/hardware/test_pentad/platformio.ini)
-- **Host Serial Bridge**: [`hardware/monitor_live.py`](file:///home/suyash/Projects/agri-chain/hardware/monitor_live.py)
-- **Hardware Spec**: [`docs/IOT_HARDWARE_SPECIFICATION.md`](file:///home/suyash/Projects/agri-chain/docs/IOT_HARDWARE_SPECIFICATION.md)
-- **Breadboard Guide**: [`docs/BREADBOARD_ASSEMBLY_GUIDE.md`](file:///home/suyash/Projects/agri-chain/docs/BREADBOARD_ASSEMBLY_GUIDE.md)
-- **Telemetry Ingestion Router**: [`backend/routers/telemetry.py`](file:///home/suyash/Projects/agri-chain/backend/routers/telemetry.py)
-- **Central API Routes**: [`backend/main.py`](file:///home/suyash/Projects/agri-chain/backend/main.py)
-- **Database Driver**: [`backend/db.py`](file:///home/suyash/Projects/agri-chain/backend/db.py)
-- **Web3 Blockchain Relayer**: [`backend/chain.py`](file:///home/suyash/Projects/agri-chain/backend/chain.py)
-- **AI Anomaly Detector**: [`trust-layer/app/services/anomaly_detector.py`](file:///home/suyash/Projects/agri-chain/trust-layer/app/services/anomaly_detector.py)
-- **Solidity Contracts**: [`contracts/contracts/`](file:///home/suyash/Projects/agri-chain/contracts/contracts/)
-- **Frontend App Entry**: [`frontend/src/App.jsx`](file:///home/suyash/Projects/agri-chain/frontend/src/App.jsx)
-- **Project Memory & Log**: [`MEMORY.md`](file:///home/suyash/Projects/agri-chain/MEMORY.md)
-- **Product Requirements**: [`PRD.md`](file:///home/suyash/Projects/agri-chain/PRD.md)
-- **Technical Architecture**: [`ARCHITECTURE.md`](file:///home/suyash/Projects/agri-chain/ARCHITECTURE.md)
-- **Hard Constraints**: [`RULES.md`](file:///home/suyash/Projects/agri-chain/RULES.md)
+**Open:**
+- **Hardware tuning:** the SW-420 is oversensitive (about 20 events per minute at rest). The LDR saturates in room light. The MQ-135 needs calibration. The USB unplug/replug test hasn't been done on hardware yet.
+- **Authentication:** login is passwordless and role routes are open, so production mode only guards destructive and admin routes (audit #1–2).
+- **Circuit breaker:** one ANOMALOUS reading permanently blocks a batch, and ML false positives make this common (audit #4). A desk-bound ESP32 will quarantine any batch it is linked to.
+- **IPFS:** the fallback "CID" is not a real IPFS CID (#5).
+- **`readings` table:** it drops device, time, location, VOC and tamper. `device_telemetry` covers this for registered devices only (#6).
+- **Demo data:** seeded prices are unrealistically low (mango ₹1/kg), seeded harvest dates are fixed in October 2026, and the farmer "quality score" is a heuristic (audit §3b).
+- **Contracts:** the caveats in §9.
+
+## 15. Key Files
+- **Firmware:** `hardware/test_pentad/src/main.cpp` · `hardware/test_pentad/platformio.ini`
+- **Host and simulators:** `hardware/monitor_live.py` · `hardware/simulate_esp32.py` · `simulator/simulate.py`
+- **Backend:** `backend/main.py` · `backend/settings.py` · `backend/db.py` · `backend/chain.py` · `backend/iot.py` · `backend/common.py`
+- **Routers:** `backend/routers/{telemetry,batches,devices,logistics,darkstore,farmer,consumer,admin,common}.py`
+- **Backend tests:** `backend/tests/test_stage0_foundation.py` (`DATABASE_URL= .venv/bin/pytest backend/tests/test_stage0_foundation.py -v`)
+- **Trust layer:** `trust-layer/app/services/` (anomaly_detector, plausibility, features, verdict, evaluation)
+- **Contracts:** `contracts/contracts/` · `contracts/scripts/deploy_amoy.cjs` · `contracts/scripts/benchmark_gas.cjs`
+- **Frontend:** `frontend/src/App.jsx` · `frontend/src/components/iot/` · `frontend/DESIGN.md`
+- **Deploy:** `render.yaml` · `frontend/vercel.json` · `.github/workflows/keepalive.yml` · `.env.example`

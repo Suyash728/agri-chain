@@ -23,7 +23,7 @@ describe("ProductRegistry (RBAC)", function () {
   it("admin can register a batch", async function () {
     await expect(
       registry.connect(admin).registerBatch(batchId, cropName, originFarm, harvestDate, farmer.address)
-    ).to.emit(registry, "BatchRegistered").withArgs(batchId, cropName, farmer.address);
+    ).to.emit(registry, "BatchRegistered").withArgs(batchId, cropName, 0, 0, farmer.address);
 
     const b = await registry.getBatch(batchId);
     expect(b.cropName).to.equal(cropName);
@@ -31,14 +31,18 @@ describe("ProductRegistry (RBAC)", function () {
     expect(b.exists).to.be.true;
   });
 
-  it("account with FARMER_ROLE can register a batch", async function () {
+  it("account with FARMER_ROLE can register a batch with quantity and base price", async function () {
     const farmerBatchId = "0x" + "b".repeat(64);
     await expect(
-      registry.connect(farmer).registerBatch(farmerBatchId, "wheat", "Punjab Cluster 2", harvestDate, farmer.address)
-    ).to.emit(registry, "BatchRegistered").withArgs(farmerBatchId, "wheat", farmer.address);
+      registry.connect(farmer).registerBatchWithDetails(farmerBatchId, "wheat", "Punjab Cluster 2", harvestDate, 500, 1250000, farmer.address)
+    ).to.emit(registry, "BatchRegistered").withArgs(farmerBatchId, "wheat", 500, 1250000, farmer.address);
 
     const exists = await registry.batchExists(farmerBatchId);
     expect(exists).to.be.true;
+
+    const details = await registry.getBatchDetails(farmerBatchId);
+    expect(details.quantityKg).to.equal(500n);
+    expect(details.basePricePaise).to.equal(1250000n);
   });
 
   it("reverts when unauthorized caller without FARMER_ROLE tries to register a batch", async function () {

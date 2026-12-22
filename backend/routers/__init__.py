@@ -1,12 +1,12 @@
-from routers.common import router as common_router
-from routers.telemetry import router as telemetry_router
-from routers.batches import router as batches_router
-from routers.farmer import router as farmer_router
-from routers.logistics import router as logistics_router
-from routers.darkstore import router as darkstore_router
-from routers.consumer import router as consumer_router
-from routers.admin import router as admin_router
-from routers.demo import router as demo_router
+from .common import router as common_router
+from .telemetry import router as telemetry_router
+from .batches import router as batches_router
+from .farmer import router as farmer_router
+from .logistics import router as logistics_router
+from .darkstore import router as darkstore_router
+from .consumer import router as consumer_router
+from .admin import router as admin_router
+from .devices import router as devices_router
 
 __all__ = [
     "common_router",
@@ -17,5 +17,5 @@ __all__ = [
     "darkstore_router",
     "consumer_router",
     "admin_router",
-    "demo_router",
+    "devices_router",
 ]

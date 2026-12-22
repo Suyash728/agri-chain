@@ -4,83 +4,145 @@ const path = require("path");
 
 async function main() {
   const { ethers, network } = hre;
-  const [deployer] = await ethers.getSigners();
+  const signers = await ethers.getSigners();
+  const deployer = signers[0];
+  const isLocal = ["hardhat", "localhost"].includes(network.name);
+
+  if (!isLocal &&
+      deployer.address.toLowerCase() === "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266") {
+    throw new Error(`Refusing to deploy to ${network.name} with Hardhat's public account #0 key. ` +
+      "Set PRIVATE_KEY to a dedicated, faucet-funded wallet.");
+  }
 
   console.log("===============================================================");
-  console.log(` DEPLOYING MODULAR SMART CONTRACTS TO: ${network.name.toUpperCase()}`);
-  console.log(` Deployer Account: ${deployer.address}`);
+  console.log(` DEPLOYING AGRICHAIN V2 MODULAR CONTRACTS TO: ${network.name.toUpperCase()}`);
+  console.log(` Deployer / Admin Account: ${deployer.address}`);
   console.log("===============================================================\n");
 
-  // 1. Deploy ProductRegistry
-  console.log("1. Deploying ProductRegistry...");
+  // 1. Deploy INRWalletLedger
+  console.log("1. Deploying INRWalletLedger...");
+  const INRWalletLedger = await ethers.getContractFactory("INRWalletLedger");
+  const walletLedger = await INRWalletLedger.deploy();
+  await walletLedger.waitForDeployment();
+  const walletLedgerAddr = await walletLedger.getAddress();
+  console.log(`   INRWalletLedger deployed at: ${walletLedgerAddr}`);
+
+  // 2. Deploy ProductRegistry
+  console.log("2. Deploying ProductRegistry...");
   const ProductRegistry = await ethers.getContractFactory("ProductRegistry");
   const productRegistry = await ProductRegistry.deploy();
   await productRegistry.waitForDeployment();
   const registryAddr = await productRegistry.getAddress();
   console.log(`   ProductRegistry deployed at: ${registryAddr}`);
 
-  // 2. Deploy CustodyTransfer
-  console.log("2. Deploying CustodyTransfer...");
+  // 3. Deploy CustodyTransfer linked to INRWalletLedger
+  console.log("3. Deploying CustodyTransfer...");
   const CustodyTransfer = await ethers.getContractFactory("CustodyTransfer");
-  const custodyTransfer = await CustodyTransfer.deploy();
+  const custodyTransfer = await CustodyTransfer.deploy(walletLedgerAddr);
   await custodyTransfer.waitForDeployment();
   const custodyAddr = await custodyTransfer.getAddress();
   console.log(`   CustodyTransfer deployed at: ${custodyAddr}`);
 
-  // 3. Deploy ColdChainMonitor
-  console.log("3. Deploying ColdChainMonitor...");
+  // 4. Deploy ColdChainMonitor
+  console.log("4. Deploying ColdChainMonitor...");
   const ColdChainMonitor = await ethers.getContractFactory("ColdChainMonitor");
   const coldChainMonitor = await ColdChainMonitor.deploy();
   await coldChainMonitor.waitForDeployment();
   const monitorAddr = await coldChainMonitor.getAddress();
   console.log(`   ColdChainMonitor deployed at: ${monitorAddr}`);
 
-  // 4. Deploy PolicyConfig
-  console.log("4. Deploying PolicyConfig...");
+  // 5. Deploy PolicyConfig
+  console.log("5. Deploying PolicyConfig...");
   const PolicyConfig = await ethers.getContractFactory("PolicyConfig");
   const policyConfig = await PolicyConfig.deploy();
   await policyConfig.waitForDeployment();
   const policyAddr = await policyConfig.getAddress();
   console.log(`   PolicyConfig deployed at: ${policyAddr}`);
 
-  // 5. Grant Roles to Deployer / Backend account & Default Personas
-  console.log("\n5. Granting initial supply-chain roles...");
+  // 6. Grant SETTLER_ROLE on INRWalletLedger to CustodyTransfer
+  console.log("\n6. Linking INRWalletLedger <-> CustodyTransfer & assigning RBAC roles...");
+  const SETTLER_ROLE = await walletLedger.SETTLER_ROLE();
+  await (await walletLedger.grantRole(SETTLER_ROLE, custodyAddr)).wait();
+
   const FARMER_ROLE = await productRegistry.FARMER_ROLE();
   const LOGISTICS_ROLE = await custodyTransfer.LOGISTICS_ROLE();
   const RETAILER_ROLE = await custodyTransfer.RETAILER_ROLE();
+  const CONSUMER_ROLE = await custodyTransfer.CONSUMER_ROLE();
   const ORACLE_ROLE = await coldChainMonitor.ORACLE_ROLE();
 
-  // Deployer / Relayer gets all roles for automated backend execution
+  // Admin / relayer retains all operational roles for fallback execution
   await (await productRegistry.grantRole(FARMER_ROLE, deployer.address)).wait();
   await (await custodyTransfer.grantRole(FARMER_ROLE, deployer.address)).wait();
   await (await custodyTransfer.grantRole(LOGISTICS_ROLE, deployer.address)).wait();
   await (await custodyTransfer.grantRole(RETAILER_ROLE, deployer.address)).wait();
+  await (await custodyTransfer.grantRole(CONSUMER_ROLE, deployer.address)).wait();
   await (await coldChainMonitor.grantRole(ORACLE_ROLE, deployer.address)).wait();
-  console.log(`   All roles granted to deployer/backend: ${deployer.address}`);
 
-  // Default seeded persona wallet addresses
-  const SAFEXPRESS_LOGISTICS_ADDR = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
-  const PUNE_DARKSTORE_ADDR = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
+  // 5 single-entity canonical role accounts (Hardhat #0..#4 locally; configurable on public networks)
+  const adminAddr = deployer.address;
+  const farmerAddr = process.env.FARMER_ADDRESS || (isLocal && signers[1] ? signers[1].address : deployer.address);
+  const logisticsAddr = process.env.LOGISTICS_ADDRESS || (isLocal && signers[2] ? signers[2].address : deployer.address);
+  const darkStoreAddr = process.env.RETAILER_ADDRESS || (isLocal && signers[3] ? signers[3].address : deployer.address);
+  const consumerAddr = process.env.CONSUMER_ADDRESS || (isLocal && signers[4] ? signers[4].address : deployer.address);
 
-  await (await custodyTransfer.grantRole(LOGISTICS_ROLE, SAFEXPRESS_LOGISTICS_ADDR)).wait();
-  console.log(`   LOGISTICS_ROLE granted to Safexpress: ${SAFEXPRESS_LOGISTICS_ADDR}`);
+  await (await productRegistry.grantRole(FARMER_ROLE, farmerAddr)).wait();
+  await (await custodyTransfer.grantRole(FARMER_ROLE, farmerAddr)).wait();
+  await (await custodyTransfer.grantRole(LOGISTICS_ROLE, logisticsAddr)).wait();
+  await (await custodyTransfer.grantRole(RETAILER_ROLE, darkStoreAddr)).wait();
+  await (await custodyTransfer.grantRole(CONSUMER_ROLE, consumerAddr)).wait();
 
-  await (await custodyTransfer.grantRole(RETAILER_ROLE, PUNE_DARKSTORE_ADDR)).wait();
-  console.log(`   RETAILER_ROLE granted to Pune Fresh DarkStore: ${PUNE_DARKSTORE_ADDR}`);
+  await (await walletLedger.setAllRoleAccounts(
+    adminAddr,
+    farmerAddr,
+    logisticsAddr,
+    darkStoreAddr,
+    consumerAddr
+  )).wait();
 
-  // 6. Set initial policies in PolicyConfig
-  console.log("\n6. Seeding initial on-chain crop policies...");
-  await (await policyConfig.setPolicy("tomato", 20, 80, 85, 95)).wait(); // 2.0°C to 8.0°C
-  await (await policyConfig.setPolicy("mango", 100, 150, 85, 90)).wait(); // 10.0°C to 15.0°C
-  await (await policyConfig.setPolicy("wheat", 150, 250, 50, 70)).wait(); // 15.0°C to 25.0°C
-  console.log("   Initial policies for tomato, mango, wheat seeded.");
+  // Initial INR wallet balances in paise (Farmer: 0, operating buyers: ₹1,00,000 = 10,000,000 paise)
+  const INITIAL_BUYER_PAISE = 10_000_000;
+  await (await walletLedger.setWalletBalance(farmerAddr, 0)).wait();
+  await (await walletLedger.setWalletBalance(logisticsAddr, INITIAL_BUYER_PAISE)).wait();
+  await (await walletLedger.setWalletBalance(darkStoreAddr, INITIAL_BUYER_PAISE)).wait();
+  await (await walletLedger.setWalletBalance(consumerAddr, INITIAL_BUYER_PAISE)).wait();
+
+  console.log(`   Admin              : ${adminAddr}`);
+  console.log(`   Farmer             : ${farmerAddr} (INR Wallet: ₹0.00)`);
+  console.log(`   Logistics Manager  : ${logisticsAddr} (INR Wallet: ₹100,000.00)`);
+  console.log(`   Dark Store Manager : ${darkStoreAddr} (INR Wallet: ₹100,000.00)`);
+  console.log(`   Consumer           : ${consumerAddr} (INR Wallet: ₹100,000.00)`);
+
+  // 7. Seed initial crop policies in PolicyConfig
+  console.log("\n7. Seeding initial on-chain crop policies...");
+  const defaultPolicies = [
+    ["tomato", 20, 80, 85, 95],
+    ["mango", 100, 150, 85, 90],
+    ["wheat", 150, 250, 50, 70],
+    ["potato", 40, 120, 85, 95],
+    ["apple", -10, 40, 90, 95],
+    ["banana", 120, 150, 85, 90],
+    ["turmeric", 150, 250, 50, 70],
+    ["strawberry", 0, 40, 90, 95],
+  ];
+  for (const [crop, minT, maxT, minH, maxH] of defaultPolicies) {
+    await (await policyConfig.setPolicy(crop, minT, maxT, minH, maxH)).wait();
+  }
+  console.log("   Initial crop policies seeded.");
 
   const deploymentData = {
     network: network.name,
     chainId: network.config.chainId || 31337,
     deployedAt: new Date().toISOString(),
     deployer: deployer.address,
+    roles: {
+      admin: adminAddr,
+      farmer: farmerAddr,
+      logistics: logisticsAddr,
+      darkstore: darkStoreAddr,
+      consumer: consumerAddr,
+    },
     contracts: {
+      INRWalletLedger: walletLedgerAddr,
       ProductRegistry: registryAddr,
       CustodyTransfer: custodyAddr,
       ColdChainMonitor: monitorAddr,
@@ -92,18 +154,16 @@ async function main() {
   fs.writeFileSync(outPath, JSON.stringify(deploymentData, null, 2));
   console.log(`\n[OK] Deployment manifest written to: ${outPath}`);
 
-  // Also write to backend folder for seamless consumption
   const backendOutPath = path.join(__dirname, "..", "..", "backend", "modular-deployments.json");
   fs.writeFileSync(backendOutPath, JSON.stringify(deploymentData, null, 2));
   console.log(`[OK] Backend deployment manifest written to: ${backendOutPath}`);
 
-  // Also write to frontend folder for seamless consumption
   const frontendOutPath = path.join(__dirname, "..", "..", "frontend", "src", "utils", "modular-deployments.json");
   fs.writeFileSync(frontendOutPath, JSON.stringify(deploymentData, null, 2));
   console.log(`[OK] Frontend deployment manifest written to: ${frontendOutPath}`);
 
   console.log("\n===============================================================");
-  console.log(" MODULAR CONTRACTS DEPLOYMENT COMPLETE!");
+  console.log(" AGRICHAIN V2 MODULAR CONTRACTS DEPLOYMENT COMPLETE!");
   console.log("===============================================================");
 }
 

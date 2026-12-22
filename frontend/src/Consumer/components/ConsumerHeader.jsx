@@ -1,141 +1,97 @@
 import React from 'react';
-import { Bell, MapPin, ChevronDown, Search, Heart, ShoppingBag } from 'lucide-react';
+import { Bell, ShoppingBag, Home, QrCode, Wallet, User } from 'lucide-react';
 import { useNotificationCount } from '../../utils/useNotificationCount';
+import { formatInr } from '../../Farmer/utils/format';
 
-export const ConsumerHeader = ({ 
-  onNotificationClick, 
-  onAddressClick, 
+export const ConsumerHeader = ({
+  onNotificationClick,
   onNavigate,
   activeTab = 'home',
   cartCount = 0,
-  deliveryAddress = 'Nashik, Maharashtra',
-  searchQuery = '',
-  onSearchChange,
-  unreadCount
+  walletBalancePaise = null,
 }) => {
-  const { count: dynamicCount, markAllAsRead } = useNotificationCount('consumer');
-  const count = unreadCount !== undefined ? unreadCount : dynamicCount;
+  const { count } = useNotificationCount('consumer');
+
   const navItems = [
-    { id: 'home', label: 'Home', emoji: '🏠' },
-    { id: 'products', label: 'Products', emoji: '📦' },
-    { id: 'orders', label: 'Orders', emoji: '🛍️' },
-    { id: 'journey', label: 'Farm Origin', emoji: '🌱' },
-    { id: 'scan', label: 'Scan QR', emoji: '📷' },
-    { id: 'profile', label: 'Profile', emoji: '👤' },
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'journey', label: 'Origin & QR Trace', icon: QrCode },
+    { id: 'transactions', label: 'Transactions', icon: Wallet },
+    { id: 'profile', label: 'Profile', icon: User },
   ];
 
   return (
-    <header className="bg-[#FAF7F0] pt-3.5 sm:pt-4 md:pt-4 pb-0 z-30 border-b border-[#E6E1D5] flex flex-col gap-3 flex-shrink-0">
-      {/* 1. Top Consumer Greeting Row - Vertically balanced with Role Switcher */}
-      <div className="px-4 md:px-8 flex justify-between items-center min-h-[42px] pr-4 md:pr-[470px]">
+    <header className="bg-[#FAF7F0] pt-4 pb-3 z-30 border-b border-[#E6E1D5] flex flex-col gap-3 flex-shrink-0">
+      <div className="px-4 md:px-8 flex flex-wrap justify-between items-center gap-3 pr-4 md:pr-[470px]">
         <div>
-          <span className="text-xs font-semibold text-[#666057]">Good morning,</span>
-          <h2 className="text-lg md:text-xl font-black text-[#2D2620] flex items-center gap-1.5 leading-tight">
-            Priya Sharma <span className="text-sm md:text-base">🍃</span>
+          <span className="text-xs font-extrabold text-[#556B2F] uppercase tracking-wider flex items-center gap-1.5">
+            Single-Entity Role • CONSUMER_ROLE
+          </span>
+          <h2 className="text-xl md:text-2xl font-extrabold text-[#2D2620] leading-tight">
+            Consumer Marketplace & Transparency
           </h2>
         </div>
-      </div>
 
-      {/* 2. Search & Location Row - Consistently Spaced & Aligned */}
-      <div className="px-4 md:px-8 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        {/* Delivery Address Pill */}
-        <div 
-          onClick={onAddressClick}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-[#E6E1D5] text-xs font-bold text-[#2D2620] shadow-2xs cursor-pointer hover:bg-[#F4F5E6] transition-colors"
-        >
-          <MapPin className="w-3.5 h-3.5 text-[#354424]" />
-          <span>Deliver to</span>
-          <span className="font-extrabold text-[#354424]">{deliveryAddress}</span>
-          <ChevronDown className="w-3.5 h-3.5 text-[#666057]" />
-        </div>
-
-        {/* Right Action Icons & Search Bar Area */}
-        <div className="flex items-center gap-2.5 flex-1 max-w-xl">
-          {/* Cart Icon */}
-          <button 
-            onClick={() => onNavigate && onNavigate('cart')}
-            className="relative w-9 h-9 rounded-full bg-white border border-[#E6E1D5] flex items-center justify-center text-[#2D2620] shadow-xs hover:bg-[#F4F5E6] transition-colors cursor-pointer flex-shrink-0"
-            title="Shopping Cart"
-          >
-            <ShoppingBag className="w-4 h-4 text-[#354424]" />
-            {cartCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#354424] text-white text-[10px] font-extrabold flex items-center justify-center border border-white">
-                {cartCount}
+        <div className="flex items-center gap-2.5">
+          {walletBalancePaise !== null && walletBalancePaise !== undefined && (
+            <div className="px-3 py-1.5 rounded-xl bg-white border border-[#E6E1D5] text-xs shadow-xs">
+              <span className="text-[#666057] font-bold mr-1">INR Wallet:</span>
+              <span className="font-mono font-extrabold text-[#3D4E2A]">
+                {formatInr(walletBalancePaise)}
               </span>
-            )}
-          </button>
+            </div>
+          )}
 
-          {/* Favorites Heart Icon */}
-          <button 
-            onClick={() => onNavigate && onNavigate('favorites')}
-            className="w-9 h-9 rounded-full bg-white border border-[#E6E1D5] flex items-center justify-center text-[#2D2620] shadow-xs hover:bg-[#F4F5E6] transition-colors cursor-pointer flex-shrink-0"
-            title="My Favorites"
-          >
-            <Heart className="w-4 h-4 text-red-500 fill-red-500" />
-          </button>
+          {cartCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate && onNavigate('home')}
+              className="relative px-3 py-1.5 rounded-xl bg-[#3D4E2A] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>Cart ({cartCount})</span>
+            </button>
+          )}
 
-          {/* Notification Bell */}
-          <button 
-            onClick={() => {
-              if (onNotificationClick) onNotificationClick();
-            }}
-            className="relative w-9 h-9 rounded-full bg-white border border-[#E6E1D5] flex items-center justify-center text-[#2D2620] shadow-xs hover:bg-[#F4F5E6] transition-colors cursor-pointer flex-shrink-0"
-            title="Notifications"
-          >
-            <Bell className="w-4 h-4 text-[#354424]" />
-            {count > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#354424] text-white text-[10px] font-extrabold flex items-center justify-center border border-white">
-                {count}
-              </span>
-            )}
-          </button>
-
-          {/* Search Bar Input */}
-          <div className="flex-1 relative">
-            <Search className="w-4 h-4 text-[#666057] absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search farm fresh produce, fruits, vegetables..."
-              value={searchQuery}
-              onChange={(e) => {
-                if (onSearchChange) onSearchChange(e.target.value);
-                if (activeTab !== 'products' && onNavigate) onNavigate('products');
-              }}
-              className="w-full pl-10 pr-4 py-2 bg-white rounded-full border border-[#E6E1D5] text-xs font-semibold text-[#2D2620] placeholder-[#666057] focus:outline-none focus:border-[#354424] shadow-2xs"
-            />
-          </div>
+          {onNotificationClick && (
+            <button
+              type="button"
+              onClick={onNotificationClick}
+              className="relative w-9 h-9 rounded-full bg-white border border-[#E6E1D5] flex items-center justify-center text-[#2D2620] shadow-xs hover:bg-[#F4F5E6] cursor-pointer"
+              title="Notifications"
+            >
+              <Bell className="w-4 h-4 text-[#3D4E2A]" />
+              {count > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#3D4E2A] text-white text-[10px] font-extrabold flex items-center justify-center border border-white">
+                  {count}
+                </span>
+              )}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* 3. Horizontal Navigation Row (Zepto-style positioning directly below search/header area) */}
-      <div className="px-4 md:px-8 py-2.5 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar border-t border-[#E6E1D5]/60 bg-white/60 backdrop-blur-xs">
+      {/* Desktop 4-tab Consumer Bar (No duplicate Products / No address switcher) */}
+      <nav className="hidden md:flex px-4 md:px-8 items-center gap-2">
         {navItems.map((item) => {
+          const Icon = item.icon;
           const isActive = activeTab === item.id;
           return (
             <button
               key={item.id}
+              type="button"
               onClick={() => onNavigate && onNavigate(item.id)}
-              className={`px-3 sm:px-3.5 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all cursor-pointer ${
                 isActive
-                  ? 'bg-[#354424] text-white shadow-xs scale-[1.02]'
-                  : 'bg-white border border-[#E6E1D5] text-[#666057] hover:text-[#2D2620] hover:border-[#354424]'
+                  ? 'bg-[#3D4E2A] text-white shadow-xs'
+                  : 'bg-white text-[#2D2620] border border-[#E6E1D5] hover:bg-[#F4F5E6]'
               }`}
             >
-              <span className="text-xs leading-none">{item.emoji}</span>
+              <Icon className="w-3.5 h-3.5" />
               <span>{item.label}</span>
-              {item.badge > 0 && (
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                  isActive ? 'bg-white text-[#354424]' : 'bg-[#354424] text-white'
-                }`}>
-                  {item.badge}
-                </span>
-              )}
             </button>
           );
         })}
-
-
-      </div>
+      </nav>
     </header>
   );
 };

@@ -14,9 +14,9 @@ export const navItems = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'my-crops', label: 'My Crops', icon: Sprout },
   { id: 'inventory', label: 'Inventory', icon: Package },
-  { id: 'orders', label: 'Orders / Requests', icon: ClipboardList },
-  { id: 'shipments', label: 'Shipments & Traceability', icon: Truck },
-  { id: 'earnings', label: 'Earnings', icon: Wallet },
+  { id: 'orders', label: 'Orders', icon: ClipboardList },
+  { id: 'traceability', label: 'Traceability', icon: Truck },
+  { id: 'transactions', label: 'Transactions', icon: Wallet },
   { id: 'profile', label: 'Profile', icon: User },
 ];
 

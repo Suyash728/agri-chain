@@ -102,7 +102,7 @@ $$\frac{dT}{dt} \approx \frac{\Delta T}{\Delta t} = \frac{T_\infty - T(t)}{\tau_
                   | [GPIO 16] <--- NEO-6M GPS TX (UART2 RX)
                   | [GPIO 17] ---> NEO-6M GPS RX (UART2 TX)
                   | [GPIO 25] ---> Low-Side N-MOSFET Gate (Peripheral Power Switch)
-                  | [GPIO 27] <--- SW-420 Vibration DO (Hardware Interrupt, FALLING)
+                  | [GPIO 32] <--- SW-420 Vibration DO (Hardware Interrupt, FALLING)
                   | [GPIO 34] <--- MQ-135 AOUT (via 10k/20k Voltage Divider from 5V)
                   | [GPIO 35] <--- GL5528 LDR Optical Tamper (with 10k pull-down to GND)
                   +----------------------------------------------+
@@ -117,7 +117,7 @@ $$\frac{dT}{dt} \approx \frac{\Delta T}{\Delta t} = \frac{T_\infty - T(t)}{\tau_
 | **Temperature/RH** | DHT22 Data | GPIO 4 | $+3.3\text{V}$ Logic | $4.7\text{k}\Omega$ pull-up resistor to 3.3V. |
 | **Air Quality Gas** | MQ-135 AOUT | GPIO 34 (ADC1_CH6) | $+5.0\text{V}$ Heater | Route AOUT through $10\text{k}\Omega$ (series) / $20\text{k}\Omega$ (shunt to GND) divider (gain = 1.5, scales 5V to 3.33V). |
 | **Satellite GPS** | NEO-6M TX / RX | GPIO 16 (RX2) / GPIO 17 (TX2) | $+3.3\text{V}$ Logic | Cross-connected directly (3.3V CMOS UART TTL at 9600 baud). |
-| **Transit Shock** | SW-420 DO | GPIO 27 (EXT ISR) | $+3.3\text{V}$ Logic | Configured as `INPUT_PULLUP` with falling-edge interrupt and 25ms debounce. |
+| **Transit Shock** | SW-420 DO | GPIO 32 (EXT ISR) | $+3.3\text{V}$ Logic | Configured as `INPUT_PULLUP` with falling-edge interrupt; edges within 200 ms are coalesced into one impact event. |
 | **Optical Tamper** | GL5528 LDR | GPIO 35 (ADC1_CH7) | $+3.3\text{V}$ Logic | $10\text{k}\Omega$ pull-down resistor to GND. Sealed crate ($<1\text{ lux}$) reads low; lid opened ($>150\text{ lux}$) latches breach. |
 
 > [!CAUTION]
@@ -127,7 +127,9 @@ $$\frac{dT}{dt} \approx \frac{\Delta T}{\Delta t} = \frac{T_\infty - T(t)}{\tau_
 
 ## 5. Firmware Architecture & Industrial Resilience Patterns
 
-The embedded firmware ([`hardware/esp32_firmware/src/main.cpp`](file:///home/suyash/Projects/agri-chain/hardware/esp32_firmware/src/main.cpp)) implements five production-grade resilience patterns:
+> **Note (2026-11):** the node in active use runs `hardware/test_pentad/` (USB serial, two-phase LittleFS sync, SHA-256 record chain); see `CLAUDE.md` §4. The patterns below describe the standalone Wi-Fi variant.
+
+The embedded firmware ([`hardware/esp32_firmware/src/main.cpp`](../hardware/esp32_firmware/src/main.cpp)) implements five production-grade resilience patterns:
 
 1. **Non-Blocking `millis()` Execution:** The main loop contains zero `delay()` calls, ensuring sub-millisecond responsiveness for GPS stream parsing and tamper detection.
 2. **On-Chip Cryptographic SHA-256 Digest:** Uses the ESP32 hardware mbedTLS engine (`mbedtls/md.h`) to compute the SHA-256 digest of the serialized JSON payload. The hash is attached in the `X-Payload-SHA256` HTTP header for pre-chain verification.
