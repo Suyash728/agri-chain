@@ -31,11 +31,11 @@ const KNOWN_ROLES = {
 
 export const ROLE_IDENTITIES = {
   farmer: {
-    name: 'Rahul Patil',
+    name: 'Farmer',
     roleTitle: 'Farmer',
-    id: 'KISAN-MH-412',
-    org: 'Nashik Organic Cluster #4',
-    upi: 'rahul.patil@okhdfcbank',
+    id: 'ROLE-FARMER',
+    org: 'Single-Entity Agricultural Producer',
+    upi: 'farmer@agrichain.inr',
     badge: 'bg-emerald-100 text-emerald-800 border-emerald-300',
   },
   logistics: {

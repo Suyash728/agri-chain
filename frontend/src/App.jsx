@@ -1,6 +1,6 @@
 import { API_BASE_URL } from './utils/api';
 import React, { useState, useEffect, useCallback } from 'react';
-import { ArrowLeft, ArrowRight, Bell } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bell, AlertTriangle, IndianRupee, Wallet } from 'lucide-react';
 import { useNotificationCount } from './utils/useNotificationCount';
 import { Sidebar as FarmerSidebar } from './Farmer/components/Sidebar';
 import { BottomNav as FarmerBottomNav } from './Farmer/components/BottomNav';
@@ -9,16 +9,16 @@ import { KPICards as FarmerKPICards } from './Farmer/components/KPICards';
 import { CropOverview as FarmerCropOverview } from './Farmer/components/CropOverview';
 import { RecentActivity as FarmerRecentActivity } from './Farmer/components/RecentActivity';
 
+import { BatchDropdownSelector as FarmerBatchDropdownSelector } from './Farmer/components/BatchDropdownSelector';
+import { formatInr as formatFarmerInr } from './Farmer/utils/format';
+
 // Farmer Views
 import { MyCropsView } from './Farmer/Views/MyCropsView';
 import { CropDetailsView } from './Farmer/Views/CropDetailsView';
 import { InventoryView as FarmerInventoryView } from './Farmer/Views/InventoryView';
 import { OrdersView as FarmerOrdersView } from './Farmer/Views/OrdersView';
-import { ShipmentsView as FarmerShipmentsView } from './Farmer/Views/ShipmentsView';
 import { TraceabilityView as FarmerTraceabilityView } from './Farmer/Views/TraceabilityView';
-import { AITrustView } from './Farmer/Views/AITrustView';
-import { FarmerQualityView } from './Farmer/Views/FarmerQualityView';
-import { EarningsView } from './Farmer/Views/EarningsView';
+import { TransactionsView as FarmerTransactionsView } from './Farmer/Views/TransactionsView';
 import { ProfileView as FarmerProfileView } from './Farmer/Views/ProfileView';
 
 // Farmer Modals
@@ -76,22 +76,34 @@ export default function App() {
     }
     try {
       const params = new URLSearchParams(window.location.search);
+      const pathname = window.location.pathname || '/';
       const urlRole = params.get('role');
       const urlTab = params.get('tab');
       const urlBatch = params.get('batch');
+      const isConsumerTraceRoute = pathname.startsWith('/consumer/trace');
 
       const validRoles = ['farmer', 'logistics', 'darkstore', 'consumer', 'admin'];
-      let role = 'farmer';
-      if (urlRole && validRoles.includes(urlRole.toLowerCase())) {
+      let role = isConsumerTraceRoute ? 'consumer' : 'farmer';
+      if (!isConsumerTraceRoute && urlRole && validRoles.includes(urlRole.toLowerCase())) {
         role = urlRole.toLowerCase();
       }
 
+      const normalizeFarmerTab = (tab) => {
+        if (tab === 'earnings') return 'transactions';
+        if (tab === 'shipments') return 'traceability';
+        if (tab === 'ai-trust') return 'dashboard';
+        return tab;
+      };
+
       const getSavedTab = (r, defaultTab) => {
+        if (r === 'consumer' && isConsumerTraceRoute) {
+          return 'journey';
+        }
         if (urlRole && urlRole.toLowerCase() === r && urlTab) {
-          return urlTab;
+          return r === 'farmer' ? normalizeFarmerTab(urlTab) : urlTab;
         }
         const s = storageGet(`agrichain_${r}_tab`);
-        if (s) return s;
+        if (s) return r === 'farmer' ? normalizeFarmerTab(s) : s;
         if (r === 'logistics') {
           const alt = storageGet('agrichain_logistic_tab');
           if (alt) return alt;
@@ -152,18 +164,20 @@ export default function App() {
   const [farmerKpis, setFarmerKpis] = useState([]);
   const [farmerCrops, setFarmerCrops] = useState([]);
   const [farmerActivities, setFarmerActivities] = useState([]);
-  const [farmerTrust, setFarmerTrust] = useState(null);
+  const [farmerWallet, setFarmerWallet] = useState(null);
+  const [farmerTransactions, setFarmerTransactions] = useState([]);
+  const [dashboardTrace, setDashboardTrace] = useState(null);
   const [farmerLoading, setFarmerLoading] = useState(true);
   const [selectedBatchId, setSelectedBatchId] = useState(initialUrlState.batch);
 
   const fetchFarmerData = useCallback(async () => {
     try {
-      const [kpiRes, cropsRes, actRes, invRes, trustRes] = await Promise.allSettled([
-        fetch(`${API_BASE_URL}/farmer/kpis`).then(r => r.json()),
-        fetch(`${API_BASE_URL}/farmer/crops`).then(r => r.json()),
-        fetch(`${API_BASE_URL}/farmer/activity`).then(r => r.json()),
-        fetch(`${API_BASE_URL}/farmer/inventory`).then(r => r.json()),
-        fetch(`${API_BASE_URL}/farmer/quality-rating`).then(r => r.json())
+      const [kpiRes, cropsRes, actRes, invRes, txRes] = await Promise.allSettled([
+        fetch(`${API_BASE_URL}/farmer/kpis`).then((r) => (r.ok ? r.json() : [])),
+        fetch(`${API_BASE_URL}/farmer/crops`).then((r) => (r.ok ? r.json() : [])),
+        fetch(`${API_BASE_URL}/farmer/activity`).then((r) => (r.ok ? r.json() : [])),
+        fetch(`${API_BASE_URL}/farmer/inventory`).then((r) => (r.ok ? r.json() : null)),
+        fetch(`${API_BASE_URL}/farmer/transactions`).then((r) => (r.ok ? r.json() : null)),
       ]);
 
       if (kpiRes.status === 'fulfilled' && Array.isArray(kpiRes.value)) {
@@ -171,10 +185,16 @@ export default function App() {
       }
       if (cropsRes.status === 'fulfilled' && Array.isArray(cropsRes.value)) {
         setFarmerCrops(cropsRes.value);
-        setSelectedCropCategory(prev => {
+        setSelectedCropCategory((prev) => {
           if (prev && prev.crops && prev.crops.length > 0) return prev;
           const targetId = storageGet('agrichain_farmer_crop_category') || 'fruits';
-          return cropsRes.value.find(c => c.id === targetId || c.name.toLowerCase() === targetId.toLowerCase()) || cropsRes.value[0] || null;
+          return (
+            cropsRes.value.find(
+              (c) => c.id === targetId || c.name.toLowerCase() === targetId.toLowerCase()
+            ) ||
+            cropsRes.value[0] ||
+            null
+          );
         });
       }
       if (actRes.status === 'fulfilled' && Array.isArray(actRes.value)) {
@@ -182,12 +202,18 @@ export default function App() {
       }
       if (invRes.status === 'fulfilled' && invRes.value && Array.isArray(invRes.value.items)) {
         setInventoryList(invRes.value.items);
-        if (invRes.value.items.length > 0 && !selectedBatchId) {
-          setSelectedBatchId(invRes.value.items[0].batchId);
-        }
+        setSelectedBatchId((prev) => {
+          if (prev && invRes.value.items.some((item) => item.batchId === prev)) return prev;
+          return invRes.value.items[0]?.batchId || null;
+        });
+      } else {
+        setInventoryList([]);
       }
-      if (trustRes.status === 'fulfilled' && trustRes.value && trustRes.value.score !== undefined) {
-        setFarmerTrust(trustRes.value);
+      if (txRes.status === 'fulfilled' && txRes.value) {
+        setFarmerWallet(txRes.value.wallet || null);
+        setFarmerTransactions(
+          Array.isArray(txRes.value.transactions) ? txRes.value.transactions : []
+        );
       }
     } catch (err) {
       console.error('Error fetching farmer data from backend:', err);
@@ -197,6 +223,25 @@ export default function App() {
   }, []);
 
   const [resetKey, setResetKey] = useState(0);
+
+  useEffect(() => {
+    if (activeRole !== 'farmer' || !selectedBatchId) {
+      setDashboardTrace(null);
+      return;
+    }
+    let cancelled = false;
+    fetch(`${API_BASE_URL}/batches/${encodeURIComponent(selectedBatchId)}/traceability?role=farmer`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled) setDashboardTrace(data);
+      })
+      .catch(() => {
+        if (!cancelled) setDashboardTrace(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRole, selectedBatchId, resetKey]);
 
   useEffect(() => {
     fetchFarmerData();
@@ -653,220 +698,251 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* RESTORED LOWER DASHBOARD SUMMARY AREA: TRACEABILITY & AI TRUST SCORE */}
+                {/* LOWER DASHBOARD SUMMARY: LIVE BATCH TRACEABILITY & INR WALLET */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2">
                   
-                  {/* LEFT CARD: TRACEABILITY (lg:col-span-6) */}
-                  <div className="lg:col-span-6 bg-white rounded-3xl p-6 border border-[#E6E1D5] shadow-xs flex flex-col justify-between space-y-6">
+                  {/* LEFT CARD: LIVE TRACEABILITY WITH VERTICAL BATCH DROPDOWN (lg:col-span-6) */}
+                  <div className="lg:col-span-6 bg-white rounded-3xl p-6 border border-[#E6E1D5] shadow-xs flex flex-col justify-between space-y-5">
                     <div className="space-y-4">
-                      {/* Header */}
                       <div>
                         <button 
                           onClick={() => handleSelectFarmerTab('traceability')}
                           className="flex items-center gap-2.5 text-xl font-extrabold text-[#2D2620] hover:text-[#556B2F] transition-colors cursor-pointer group"
                         >
-                          <span>Traceability</span>
+                          <span>Live Batch Traceability</span>
                           <div className="w-7 h-7 rounded-full bg-[#FAF7F0] border border-[#E6E1D5] flex items-center justify-center text-[#2D2620] group-hover:bg-[#E6E1D5] group-hover:translate-x-0.5 transition-all flex-shrink-0">
                             <ArrowRight className="w-3.5 h-3.5 text-[#2D2620]" />
                           </div>
                         </button>
-                        <p className="text-xs text-[#666057] mt-1 font-medium">Track your produce from farm to fork</p>
+                        <p className="text-xs text-[#666057] mt-1 font-medium">
+                          Select any harvest batch to inspect live custody stamps & QR provenance
+                        </p>
                       </div>
 
-                      {/* Stepper Journey Nodes */}
-                      <div className="py-3">
-                        <div className="flex items-center justify-between relative">
-                          {/* Connecting Line */}
-                          <div className="absolute top-4 left-6 right-6 h-0.5 bg-[#E6E1D5] -z-0" />
+                      <FarmerBatchDropdownSelector
+                        batches={inventoryList}
+                        selectedBatchId={selectedBatchId}
+                        onSelect={(bId) => setSelectedBatchId(bId)}
+                        label=""
+                        compact
+                      />
 
-                          {/* Node 1: Farm */}
-                          <div className="flex flex-col items-center z-10">
-                            <div className="w-9 h-9 rounded-full bg-[#EBF3E8] border border-[#556B2F]/40 text-[#556B2F] flex items-center justify-center text-sm font-extrabold shadow-xs">
-                              🌱
+                      {/* Live 4-Stage Custody Stepper */}
+                      {(() => {
+                        const steps = dashboardTrace?.steps || [];
+                        const stages = [
+                          { label: 'Farmer', icon: '🌱', step: steps[0] },
+                          { label: 'Logistics', icon: '🚚', step: steps[1] },
+                          { label: 'Dark Store', icon: '🏬', step: steps[2] },
+                          { label: 'Consumer', icon: '🛒', step: steps[3] },
+                        ];
+                        return (
+                          <div className="py-2">
+                            <div className="flex items-center justify-between relative">
+                              <div className="absolute top-4 left-6 right-6 h-0.5 bg-[#E6E1D5] -z-0" />
+                              {stages.map((st) => {
+                                const done = Boolean(st.step?.txHash || (st.step?.timestamp && st.step.timestamp !== 'Pending'));
+                                return (
+                                  <div key={st.label} className="flex flex-col items-center z-10 text-center max-w-[78px]">
+                                    <div
+                                      className={`w-9 h-9 rounded-full flex items-center justify-center text-sm font-extrabold shadow-xs border ${
+                                        done
+                                          ? 'bg-[#EBF3E8] border-[#556B2F]/40 text-[#3D4E2A]'
+                                          : 'bg-[#FAF7F0] border-[#E6E1D5] text-[#8C8275]'
+                                      }`}
+                                    >
+                                      {st.icon}
+                                    </div>
+                                    <span className="text-xs font-bold text-[#2D2620] mt-1.5">{st.label}</span>
+                                    <span
+                                      className={`text-[10px] font-bold truncate max-w-[78px] ${
+                                        done ? 'text-[#556B2F]' : 'text-[#8C8275]'
+                                      }`}
+                                    >
+                                      {done ? (st.step?.timestamp?.split(' ')[1] || 'Settled') : 'Pending'}
+                                    </span>
+                                  </div>
+                                );
+                              })}
                             </div>
-                            <span className="text-xs font-bold text-[#2D2620] mt-1.5">Farm</span>
-                            <span className="text-[10px] font-semibold text-[#556B2F]">Completed</span>
                           </div>
+                        );
+                      })()}
 
-                          {/* Node 2: Harvest */}
-                          <div className="flex flex-col items-center z-10">
-                            <div className="w-9 h-9 rounded-full bg-[#EBF3E8] border border-[#556B2F]/40 text-[#556B2F] flex items-center justify-center text-sm font-extrabold shadow-xs">
-                              🌾
+                      {/* Live Selected Batch Detail Card */}
+                      {selectedBatchId && (dashboardTrace || inventoryList.length > 0) ? (
+                        (() => {
+                          const activeItem = inventoryList.find((b) => b.batchId === selectedBatchId) || inventoryList[0];
+                          return (
+                            <div className="p-4 rounded-2xl bg-[#FAF7F0] border border-[#E6E1D5] space-y-2 text-xs">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[#666057] font-semibold">Crop & Batch</span>
+                                <span className="font-extrabold text-[#2D2620]">
+                                  {dashboardTrace?.product || activeItem?.name} ({selectedBatchId})
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <span className="text-[#666057] font-semibold">Custody Holder</span>
+                                <span className="font-extrabold text-[#2D2620]">
+                                  {dashboardTrace?.currentHolder || activeItem?.status}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <span className="text-[#666057] font-semibold">Asking / Active Value</span>
+                                <span className="font-extrabold font-mono text-[#3D4E2A]">
+                                  {formatFarmerInr(
+                                    dashboardTrace?.activePricePaise ?? activeItem?.activePricePaise ?? 0
+                                  )}
+                                </span>
+                              </div>
                             </div>
-                            <span className="text-xs font-bold text-[#2D2620] mt-1.5">Harvest</span>
-                            <span className="text-[10px] font-semibold text-[#556B2F]">Completed</span>
-                          </div>
-
-                          {/* Node 3: Processing */}
-                          <div className="flex flex-col items-center z-10">
-                            <div className="w-9 h-9 rounded-full bg-[#EBF3E8] border border-[#556B2F]/40 text-[#556B2F] flex items-center justify-center text-sm font-extrabold shadow-xs">
-                              🏭
-                            </div>
-                            <span className="text-xs font-bold text-[#2D2620] mt-1.5">Processing</span>
-                            <span className="text-[10px] font-semibold text-[#556B2F]">Completed</span>
-                          </div>
-
-                          {/* Node 4: Transport */}
-                          <div className="flex flex-col items-center z-10">
-                            <div className="w-9 h-9 rounded-full bg-[#FFF3EB] border border-[#B85C38]/40 text-[#B85C38] flex items-center justify-center text-sm font-extrabold shadow-xs">
-                              🚚
-                            </div>
-                            <span className="text-xs font-bold text-[#2D2620] mt-1.5">Transport</span>
-                            <span className="text-[10px] font-bold text-[#B85C38]">In Transit</span>
-                          </div>
-
-                          {/* Node 5: Store */}
-                          <div className="flex flex-col items-center z-10">
-                            <div className="w-9 h-9 rounded-full bg-[#FAF7F0] border border-[#E6E1D5] text-[#8C8275] flex items-center justify-center text-sm font-extrabold">
-                              🏬
-                            </div>
-                            <span className="text-xs font-bold text-[#666057] mt-1.5">Store</span>
-                            <span className="text-[10px] font-bold text-[#B85C38]">Pending</span>
-                          </div>
+                          );
+                        })()
+                      ) : (
+                        <div className="p-4 rounded-2xl bg-[#FAF7F0] border border-[#E6E1D5] text-xs text-[#666057] text-center">
+                          No batches recorded yet. Add a harvest batch to begin live traceability.
                         </div>
-                      </div>
-
-                      {/* Detail Info Card */}
-                      <div className="p-4 rounded-2xl bg-[#FAF7F0] border border-[#E6E1D5] space-y-2 text-xs">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[#666057] font-semibold">Product</span>
-                          <span className="font-extrabold text-[#2D2620]">{inventoryList[0]?.name || 'Wheat'}</span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-[#666057] font-semibold">Batch ID</span>
-                          <span className="font-extrabold text-[#2D2620]">{inventoryList[0]?.batchId || inventoryList[0]?.id || 'WH-120525-01'}</span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-[#666057] font-semibold">Current Location</span>
-                          <span className="font-extrabold text-[#2D2620]">{inventoryList[0]?.status || 'On the way to Dark Store'}</span>
-                        </div>
-                      </div>
+                      )}
                     </div>
 
-                    {/* View Full Journey Action Button */}
                     <button 
-                      onClick={() => handleViewJourney(inventoryList[0]?.batchId || inventoryList[0]?.id || 'TM1256')}
-                      className="w-full py-3.5 rounded-xl bg-[#3D4E2A] text-white text-xs sm:text-sm font-extrabold hover:bg-[#2A371B] transition-all cursor-pointer shadow-xs"
+                      disabled={!selectedBatchId}
+                      onClick={() => selectedBatchId && handleViewJourney(selectedBatchId)}
+                      className="w-full py-3.5 rounded-xl bg-[#3D4E2A] text-white text-xs sm:text-sm font-extrabold hover:bg-[#2A371B] transition-all cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      View Full Journey
+                      View Full Journey & QR Passport
                     </button>
                   </div>
 
-                  {/* RIGHT CARD: FARM QUALITY & REPUTATION (lg:col-span-6) */}
-                  <div className="lg:col-span-6 bg-white rounded-3xl p-6 border border-[#E6E1D5] shadow-xs flex flex-col justify-between space-y-6">
-                    <div className="space-y-5">
-                      {/* Header */}
-                      <button 
-                        onClick={() => handleSelectFarmerTab('ai-trust')}
-                        className="flex items-center gap-2.5 text-xl font-extrabold text-[#2D2620] hover:text-[#556B2F] transition-colors cursor-pointer group"
-                      >
-                        <span>Farm Quality & Certification</span>
-                        <div className="w-7 h-7 rounded-full bg-[#FAF7F0] border border-[#E6E1D5] flex items-center justify-center text-[#2D2620] group-hover:bg-[#E6E1D5] group-hover:translate-x-0.5 transition-all flex-shrink-0">
-                          <ArrowRight className="w-3.5 h-3.5 text-[#2D2620]" />
-                        </div>
-                      </button>
+                  {/* RIGHT CARD: TRANSACTION HISTORY & INR WALLET (lg:col-span-6) */}
+                  <div
+                    data-testid="dashboard-inr-wallet-card"
+                    className="lg:col-span-6 bg-white rounded-3xl p-6 border border-[#E6E1D5] shadow-xs flex flex-col justify-between space-y-5"
+                  >
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <button 
+                          onClick={() => handleSelectFarmerTab('transactions')}
+                          className="flex items-center gap-2.5 text-xl font-extrabold text-[#2D2620] hover:text-[#556B2F] transition-colors cursor-pointer group"
+                        >
+                          <span>Transaction History & INR Wallet</span>
+                          <div className="w-7 h-7 rounded-full bg-[#FAF7F0] border border-[#E6E1D5] flex items-center justify-center text-[#2D2620] group-hover:bg-[#E6E1D5] group-hover:translate-x-0.5 transition-all flex-shrink-0">
+                            <ArrowRight className="w-3.5 h-3.5 text-[#2D2620]" />
+                          </div>
+                        </button>
+                        <button
+                          onClick={() => handleSelectFarmerTab('transactions')}
+                          className="px-3 py-1.5 rounded-xl bg-[#FAF7F0] border border-[#E6E1D5] text-xs font-bold text-[#2D2620] hover:bg-[#F4F5E6] cursor-pointer whitespace-nowrap"
+                        >
+                          Full Ledger
+                        </button>
+                      </div>
 
-                      {/* Top Rating Banner */}
-                      <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4 p-4 rounded-2xl bg-[#FAF7F0] border border-[#E6E1D5]">
-                        <div className="flex items-center gap-3.5">
-                          <div className="w-12 h-12 rounded-2xl bg-[#3D4E2A] text-white flex items-center justify-center shadow-xs flex-shrink-0">
-                            <span className="text-xl">🏅</span>
+                      {/* Live INR Wallet Balance Banner */}
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-[#FAF7F0] border border-[#E6E1D5]">
+                        <div className="flex items-center gap-3">
+                          <div className="w-11 h-11 rounded-2xl bg-[#3D4E2A] text-white flex items-center justify-center shadow-xs flex-shrink-0">
+                            <Wallet className="w-5 h-5" />
                           </div>
                           <div>
-                            <div className="flex items-baseline gap-1">
-                              <span className="text-2xl sm:text-3xl font-extrabold text-[#2D2620]">
-                                {farmerTrust?.score !== undefined ? farmerTrust.score : 0}
-                              </span>
-                              <span className="text-sm font-bold text-[#666057]">/100</span>
-                              <span className="text-sm font-extrabold text-[#3D4E2A] ml-1.5">
-                                {farmerTrust?.level || 'Grade A+ Producer'}
-                              </span>
+                            <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#666057] block">
+                              Live On-Chain INR Balance
+                            </span>
+                            <div className="text-2xl font-extrabold font-mono text-[#2D2620]">
+                              {farmerWallet ? formatFarmerInr(farmerWallet.balancePaise) : '₹ 0.00'}
                             </div>
-                            <p className="text-xs text-[#666057] mt-0.5">
-                              {farmerTrust?.status ? `${farmerTrust.status}.` : 'Origin & harvest quality verified.'}
-                            </p>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-3 self-start xl:self-auto flex-wrap">
-                          {/* Smooth Upward-Trending Quality Score Line Chart */}
-                          <svg className="w-24 h-9 overflow-visible" viewBox="0 0 100 40">
-                            <defs>
-                              <linearGradient id="farmerTrustGradient" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor="#556B2F" stopOpacity="0.30" />
-                                <stop offset="100%" stopColor="#556B2F" stopOpacity="0.0" />
-                              </linearGradient>
-                            </defs>
-
-                            {/* Subtle Filled Area Below Line */}
-                            <path 
-                              d={farmerTrust?.score > 0 ? "M 5 32 C 25 30, 45 22, 65 15 T 95 6 L 95 38 L 5 38 Z" : "M 5 36 L 95 36 L 95 38 L 5 38 Z"} 
-                              fill="url(#farmerTrustGradient)" 
-                            />
-
-                            {/* Upward-Trending Line */}
-                            <path 
-                              d={farmerTrust?.score > 0 ? "M 5 32 C 25 30, 45 22, 65 15 T 95 6" : "M 5 36 L 95 36"} 
-                              fill="none" 
-                              stroke="#556B2F" 
-                              strokeWidth="2.5" 
-                              strokeLinecap="round" 
-                              strokeLinejoin="round" 
-                            />
-
-                            {/* Plotted Points */}
-                            <circle cx="5" cy={farmerTrust?.score > 0 ? 32 : 36} r="2" fill="#556B2F" />
-                            <circle cx="35" cy={farmerTrust?.score > 0 ? 26 : 36} r="2" fill="#556B2F" />
-                            <circle cx="65" cy={farmerTrust?.score > 0 ? 15 : 36} r="2" fill="#556B2F" />
-                            <circle cx="95" cy={farmerTrust?.score > 0 ? 6 : 36} r="3.5" fill="#3D4E2A" stroke="#ffffff" strokeWidth="1.5" />
-                          </svg>
-                          <button 
-                            onClick={() => handleSelectFarmerTab('ai-trust')}
-                            className="px-3.5 py-2 rounded-xl bg-white border border-[#E6E1D5] text-xs font-bold text-[#2D2620] hover:bg-[#FAF7F0] transition-colors cursor-pointer shadow-xs whitespace-nowrap"
-                          >
-                            View Details
-                          </button>
+                        <div className="text-left sm:text-right text-xs space-y-0.5">
+                          <div className="text-[#666057]">
+                            Cumulative Credited:{' '}
+                            <strong className="font-mono text-[#3D4E2A]">
+                              {farmerWallet ? formatFarmerInr(farmerWallet.totalCreditedPaise) : '₹ 0.00'}
+                            </strong>
+                          </div>
+                          {farmerWallet && farmerWallet.totalSpoilageImpactPaise > 0 && (
+                            <div className="text-amber-800 font-bold font-mono">
+                              Spoilage Impact: -{formatFarmerInr(farmerWallet.totalSpoilageImpactPaise)}
+                            </div>
+                          )}
                         </div>
                       </div>
 
-                      {/* Harvest & Quality Checkpoints */}
+                      {/* Recent Transactions with Downstream Waterfall & Spoilage Alerts */}
                       <div className="space-y-2.5">
                         <span className="text-[11px] font-extrabold text-[#8C8275] uppercase tracking-wider block">
-                          HARVEST & ORIGIN QUALITY CHECKPOINTS
+                          Recent Settlements & Price Breakdowns
                         </span>
 
-                        {/* Checkpoint Rows */}
-                        <div className="space-y-2 text-xs">
-                          <div className="p-3 rounded-xl bg-[#FAF7F0]/80 border border-[#E6E1D5]/60 flex items-center justify-between">
-                            <span className="flex items-center gap-2 font-bold text-[#2D2620]">
-                              <span className="text-[#556B2F] font-extrabold">✓</span> {farmerTrust?.aiVerificationDetails?.[0]?.title || 'Harvest Quality Grade'}
-                            </span>
-                            <span className="font-extrabold text-[#354424]">{farmerTrust?.aiVerificationDetails?.[0]?.status || 'Grade A (Export / Prime Standard)'}</span>
+                        {farmerTransactions.length === 0 ? (
+                          <div className="p-4 rounded-2xl bg-[#FAF7F0] border border-[#E6E1D5] text-xs text-[#666057] text-center">
+                            No on-chain settlements recorded yet.
                           </div>
+                        ) : (
+                          <div className="space-y-2.5">
+                            {farmerTransactions.slice(0, 3).map((tx) => {
+                              const trail = tx.batchDetail?.priceTrail;
+                              const spoilage = tx.batchDetail?.spoilageReports || [];
+                              return (
+                                <button
+                                  key={tx.id}
+                                  type="button"
+                                  onClick={() => handleSelectFarmerTab('transactions')}
+                                  className="w-full text-left p-3.5 rounded-2xl bg-[#FAF7F0]/80 hover:bg-[#F4F5E6]/70 border border-[#E6E1D5] transition-colors space-y-1.5 cursor-pointer"
+                                >
+                                  <div className="flex items-center justify-between gap-2 text-xs">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span className="font-mono font-extrabold text-[#2D2620] bg-white border border-[#E6E1D5] px-2 py-0.5 rounded-md">
+                                        {tx.batchId}
+                                      </span>
+                                      <span className="font-bold text-[#2D2620] truncate">
+                                        {tx.cropName}
+                                      </span>
+                                    </div>
+                                    <span
+                                      className={`font-mono font-extrabold whitespace-nowrap ${
+                                        tx.direction === 'CREDIT' ? 'text-[#1E7E34]' : 'text-[#2D2620]'
+                                      }`}
+                                    >
+                                      {tx.direction === 'CREDIT'
+                                        ? `+${formatFarmerInr(tx.amountPaise)}`
+                                        : formatFarmerInr(tx.amountPaise)}
+                                    </span>
+                                  </div>
 
-                          <div className="p-3 rounded-xl bg-[#FAF7F0]/80 border border-[#E6E1D5]/60 flex items-center justify-between">
-                            <span className="flex items-center gap-2 font-bold text-[#2D2620]">
-                              <span className="text-[#556B2F] font-extrabold">✓</span> {farmerTrust?.aiVerificationDetails?.[1]?.title || 'Farm Certifications (IPFS)'}
-                            </span>
-                            <span className="font-extrabold text-[#354424]">{farmerTrust?.aiVerificationDetails?.[1]?.status || 'GAP & Organic Lab Tests Anchored'}</span>
-                          </div>
+                                  {trail && (
+                                    <div className="text-[11px] font-mono text-[#666057] flex flex-wrap gap-x-2">
+                                      <span>F: {formatFarmerInr(trail.farmerPricePaise)}</span>
+                                      <span>→ L: {trail.logisticsPricePaise ? formatFarmerInr(trail.logisticsPricePaise) : '—'}</span>
+                                      <span>→ D: {trail.darkstorePricePaise ? formatFarmerInr(trail.darkstorePricePaise) : '—'}</span>
+                                      <span>→ C: {trail.consumerPricePaise ? formatFarmerInr(trail.consumerPricePaise) : '—'}</span>
+                                    </div>
+                                  )}
 
-                          <div className="p-3 rounded-xl bg-[#FAF7F0]/80 border border-[#E6E1D5]/60 flex items-center justify-between">
-                            <span className="flex items-center gap-2 font-bold text-[#2D2620]">
-                              <span className="text-[#556B2F] font-extrabold">✓</span> {farmerTrust?.aiVerificationDetails?.[2]?.title || 'Fulfillment Reliability'}
-                            </span>
-                            <span className="font-extrabold text-[#354424]">{farmerTrust?.aiVerificationDetails?.[2]?.status || '100% On-Time Batch Handover'}</span>
+                                  {spoilage.length > 0 && (
+                                    <div className="text-[11px] font-bold text-amber-800 flex items-center gap-1">
+                                      <AlertTriangle className="w-3 h-3 flex-shrink-0" />
+                                      <span className="truncate">
+                                        {spoilage[0].remark} (-{formatFarmerInr(spoilage[0].deductionPaise)})
+                                      </span>
+                                    </div>
+                                  )}
+                                </button>
+                              );
+                            })}
                           </div>
-
-                          <div className="p-3 rounded-xl bg-[#FAF7F0]/80 border border-[#E6E1D5]/60 flex items-center justify-between">
-                            <span className="flex items-center gap-2 font-bold text-[#2D2620]">
-                              <span className="text-[#556B2F] font-extrabold">✓</span> {farmerTrust?.aiVerificationDetails?.[3]?.title || 'Consumer Satisfaction'}
-                            </span>
-                            <span className="font-extrabold text-[#354424]">{farmerTrust?.aiVerificationDetails?.[3]?.status || '5.0/5.0 ★ (13 Buyer Reviews)'}</span>
-                          </div>
-                        </div>
+                        )}
                       </div>
                     </div>
+
+                    <button
+                      onClick={() => handleSelectFarmerTab('transactions')}
+                      className="w-full py-3.5 rounded-xl bg-[#FAF7F0] hover:bg-[#F4F5E6] border border-[#E6E1D5] text-[#2D2620] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <IndianRupee className="w-4 h-4 text-[#3D4E2A]" />
+                      <span>Open Transactions & INR Wallet Ledger</span>
+                    </button>
                   </div>
 
                 </div>
@@ -901,29 +977,17 @@ export default function App() {
             {farmerTab === 'orders' && (
               <FarmerOrdersView 
                 onBack={() => handleSelectFarmerTab('dashboard')} 
-                onSelectOrder={(ord) => handleViewJourney(ord.batchId || 'TM1256')} 
+                onSelectOrder={(ord) => ord?.batchId && handleViewJourney(ord.batchId)} 
               />
             )}
-            {farmerTab === 'shipments' && (
-              <FarmerShipmentsView 
-                onBack={() => handleSelectFarmerTab('dashboard')} 
-                onViewJourney={handleViewJourney} 
-              />
-            )}
-            {farmerTab === 'traceability' && (
+            {(farmerTab === 'traceability' || farmerTab === 'shipments') && (
               <FarmerTraceabilityView 
                 onBack={() => handleSelectFarmerTab('dashboard')} 
-                onOpenFullJourney={handleViewJourney} 
-                onViewJourney={handleViewJourney} 
+                initialBatchId={selectedBatchId}
               />
             )}
-            {farmerTab === 'ai-trust' && (
-              <FarmerQualityView 
-                onBack={() => handleSelectFarmerTab('dashboard')} 
-              />
-            )}
-            {farmerTab === 'earnings' && (
-              <EarningsView 
+            {(farmerTab === 'transactions' || farmerTab === 'earnings') && (
+              <FarmerTransactionsView 
                 onBack={() => handleSelectFarmerTab('dashboard')} 
               />
             )}

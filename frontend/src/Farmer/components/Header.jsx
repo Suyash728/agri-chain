@@ -5,16 +5,16 @@ import { useNotificationCount } from '../../utils/useNotificationCount';
 import { DateRangePicker } from '../../components/DateRangePicker';
 
 export const Header = ({ onOpenNotifications, onOpenAddStock, unreadCount }) => {
-  const [profile, setProfile] = useState({ name: 'Rahul Patil' });
-  const { count: dynamicCount, markAllAsRead } = useNotificationCount('farmer');
+  const [profile, setProfile] = useState({ name: 'Farmer', emoji: '🌿' });
+  const { count: dynamicCount } = useNotificationCount('farmer');
   const count = unreadCount !== undefined ? unreadCount : dynamicCount;
 
   useEffect(() => {
     fetch(`${API_BASE_URL}/farmer/profile`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data && data.name) {
-          setProfile(data);
+        if (data && (data.displayName || data.name)) {
+          setProfile({ ...data, name: data.displayName || data.name });
         }
       })
       .catch(() => {});

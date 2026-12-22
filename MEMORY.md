@@ -6,6 +6,12 @@ Dated record of what changed and **why**, newest first. It is not a specificatio
 
 ---
 
+## 2026-12-22 — Stage 1: Farmer Portal Overhaul (branch `overhaul/capstone-v2`)
+- **Removed legacy Quality / AI Trust & duplicated Shipments/Earnings:** Deleted `FarmerQualityView.jsx`, `AITrustView.jsx`, `ShipmentsView.jsx`, and `EarningsView.jsx`, removed `'ai-trust'` routes, and standardized sidebar/bottom-nav tabs around `Dashboard`, `My Crops`, `Inventory`, `Orders`, `Traceability`, `Transactions`, `Profile`.
+- **Single-entity identity & live INR Wallet:** Replaced all fictional `"Rahul Patil"` / `"Patil Organic Farm"` strings in Farmer components, `WalletConnect.jsx`, and `LoginModal.jsx` with canonical `"Farmer"`, and replaced the Dashboard quality card with a live **Transaction History & INR Wallet (`₹`)** summary widget wired to `/farmer/wallet` and `/farmer/transactions`.
+- **Vertical dropdowns & traceability waterfall:** Built reusable `BatchDropdownSelector.jsx`, `PriceWaterfallCard.jsx`, `HarvestBatchForm.jsx`, clean `OrdersView.jsx` (inline/modal harvest creation + one-click dispatch settlement), `TraceabilityView.jsx`, `ViewJourneyModal.jsx`, and `TransactionsView.jsx` (expandable smart contract receipt & downstream margin/spoilage view). Synced `qrHelper.js` and `App.jsx` routing to `/consumer/trace?batch=<id>`.
+- **Verification:** `npm run build` (2.46s), Playwright E2E across all Farmer views/modals + live API latency (`1.24ms`–`5.75ms`) + zero console/HTTP errors, Hardhat (`27/27`), Pytest (`2/2`).
+
 ## 2026-12-22 — Stage 0 Foundation: INR Wallet Ledger, On-Chain Spoilage, Single-Entity Roles & Async Backend
 - **Single-entity roles:** Collapsed multi-store/multi-address personas and purged fictional names, `God Mode`, `Demo Lab`, and simulated ML telemetry paths in favor of 5 canonical roles (`Farmer`, `Logistics Manager`, `Dark Store Manager`, `Consumer`, `Admin`) mapped deterministically to Hardhat accounts `#0`–`#4` locally.
 - **Contracts (`contracts/contracts/`):** Added `INRWalletLedger.sol` (integer paise balances + atomic `settleTransfer`) and upgraded `CustodyTransfer.sol` with atomic wallet settlement on custody handoff plus `reportSpoilage(batchId, deductionBps, remark)` for automatic on-chain price degradation. Added `SafeCast` and `anchorHardwareBatch` to `ColdChainMonitor.sol`. Hardhat suite: 27/27 passing.

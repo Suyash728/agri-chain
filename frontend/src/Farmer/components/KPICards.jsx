@@ -18,7 +18,7 @@ export const KPICards = ({ metrics = [], onCardClick }) => {
   const inventory = getMetric('inventory', '0.00', 'Tonnes');
   const orders = getMetric('orders', '0', 'Orders');
   const shipments = getMetric('shipments', '0', 'In Transit');
-  const earnings = getMetric('earnings', '₹ 0', 'This Month');
+  const wallet = getMetric('earnings', '₹ 0.00', 'On-Chain INR');
 
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
@@ -70,9 +70,9 @@ export const KPICards = ({ metrics = [], onCardClick }) => {
         </div>
       </div>
 
-      {/* Card 3: Shipments (Warm Soft Ice Blue #EBF3FA) */}
+      {/* Card 3: Traceability & Shipments (Warm Soft Ice Blue #EBF3FA) */}
       <div 
-        onClick={() => onCardClick('shipments')}
+        onClick={() => onCardClick('traceability')}
         style={{ backgroundColor: '#EBF3FA' }}
         className="rounded-2xl p-4 sm:p-5 flex items-center justify-between cursor-pointer hover:shadow-md transition-all duration-200 border border-[#D6E3F2]"
       >
@@ -94,23 +94,23 @@ export const KPICards = ({ metrics = [], onCardClick }) => {
         </div>
       </div>
 
-      {/* Card 4: Total Earnings (Warm Soft Lavender #F4EEF8) */}
+      {/* Card 4: INR Wallet Balance (Warm Soft Lavender #F4EEF8) */}
       <div 
-        onClick={() => onCardClick('earnings')}
+        onClick={() => onCardClick('transactions')}
         style={{ backgroundColor: '#F4EEF8' }}
         className="rounded-2xl p-4 sm:p-5 flex items-center justify-between cursor-pointer hover:shadow-md transition-all duration-200 border border-[#E4D7EC]"
       >
         <div className="flex flex-col justify-center">
           <span className="text-xs sm:text-sm font-semibold text-[#3B3028] block mb-1">
-            Total Earnings
+            INR Wallet
           </span>
           <div className="flex items-baseline gap-1">
             <span className="text-xl sm:text-2xl font-extrabold text-[#2D2620] tracking-tight">
-              {earnings.value}
+              {wallet.value}
             </span>
           </div>
           <span className="text-xs sm:text-sm font-bold text-[#7C3AED] mt-0.5 block">
-            {earnings.unit}
+            {wallet.unit}
           </span>
         </div>
         <div className="w-16 h-16 sm:w-20 sm:h-20 flex-shrink-0 flex items-center justify-center pl-2">

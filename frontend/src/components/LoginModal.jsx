@@ -71,7 +71,7 @@ export const LoginModal = ({
     // Fallback baseline personas
     setPersonas([
       { id: 1, name: 'System Administrator', role: 'admin', email: 'admin@agrichain.io', onchain_role: 'DEFAULT_ADMIN_ROLE' },
-      { id: 2, name: 'Rahul Patil (Farmer)', role: 'farmer', email: 'rahul@greenfarms.in', onchain_role: 'FARMER_ROLE' },
+      { id: 2, name: 'Farmer', role: 'farmer', email: 'farmer@agrichain.local', onchain_role: 'FARMER_ROLE' },
       { id: 3, name: 'Safexpress Logistics', role: 'logistics', email: 'dispatch@safexpress.com', onchain_role: 'LOGISTICS_ROLE' },
       { id: 4, name: 'Pune Fresh DarkStore Hub', role: 'darkstore', email: 'anand@punefresh.in', onchain_role: 'RETAILER_ROLE' },
       { id: 5, name: 'Priya Sharma', role: 'consumer', email: 'priya.sharma@gmail.com', onchain_role: 'CONSUMER' },
