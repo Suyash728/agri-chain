@@ -111,11 +111,27 @@ def reload_contracts(deployments_path: Optional[pathlib.Path] = None) -> Dict[st
     cold_chain_monitor_addr = os.getenv("COLD_CHAIN_MONITOR_ADDRESS") or deployed_contracts.get("ColdChainMonitor")
     policy_config_addr = os.getenv("POLICY_CONFIG_ADDRESS") or deployed_contracts.get("PolicyConfig")
 
-    # Update role addresses if manifest specifies them
+    # Update role addresses if manifest specifies them (unless overridden on public networks)
+    is_prod_env = os.getenv("APP_ENV", "").strip().lower() == "production"
+    manifest_is_local = modular_deployments.get("chainId", 31337) == 31337
     roles_from_manifest = modular_deployments.get("roles") or {}
-    for rk in ("admin", "farmer", "logistics", "darkstore", "consumer"):
-        if roles_from_manifest.get(rk):
-            PARTICIPANT_ADDRESSES[rk] = Web3.to_checksum_address(roles_from_manifest[rk])
+    if not (is_prod_env and manifest_is_local):
+        for rk in ("admin", "farmer", "logistics", "darkstore", "consumer"):
+            if roles_from_manifest.get(rk):
+                PARTICIPANT_ADDRESSES[rk] = Web3.to_checksum_address(roles_from_manifest[rk])
+
+    env_role_map = {
+        "admin": os.getenv("ADMIN_ADDRESS"),
+        "farmer": os.getenv("FARMER_ADDRESS"),
+        "logistics": os.getenv("LOGISTICS_ADDRESS"),
+        "darkstore": os.getenv("DARKSTORE_ADDRESS") or os.getenv("RETAILER_ADDRESS"),
+        "consumer": os.getenv("CONSUMER_ADDRESS"),
+    }
+    for rk, addr_override in env_role_map.items():
+        if addr_override and addr_override.strip():
+            PARTICIPANT_ADDRESSES[rk] = Web3.to_checksum_address(addr_override.strip())
+        elif is_prod_env and manifest_is_local:
+            PARTICIPANT_ADDRESSES[rk] = owner_address
 
     wallet_ledger_contract = None
     product_registry_contract = None
@@ -664,10 +680,13 @@ def _decode_tx_item(tx, receipt, contract_map_by_name: dict) -> Dict[str, Any]:
 
 def get_recent_blocks(limit: int = 20) -> Dict[str, Any]:
     """Query live mined blocks, gas metrics, and decoded contract transactions from EVM RPC."""
-    if not w3.is_connected():
-        return {"connected": False, "chainId": None, "latestBlock": 0, "blocks": []}
-
-    latest = int(w3.eth.block_number)
+    try:
+        if not w3.is_connected():
+            return {"connected": False, "chainId": None, "latestBlock": 0, "blocks": []}
+        latest = int(w3.eth.block_number)
+    except Exception as e:
+        logger.warning("EVM RPC unavailable in get_recent_blocks: %s", e)
+        return {"connected": False, "chainId": None, "latestBlock": 0, "blocks": [], "error": str(e)}
     start_block = max(0, latest - limit + 1)
     block_nums = list(range(latest, start_block - 1, -1))
     contract_map = {

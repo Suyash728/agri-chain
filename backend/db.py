@@ -455,12 +455,38 @@ def _migrate_legacy_sqlite(conn: sqlite3.Connection) -> None:
                     conn.execute(f"DROP TABLE IF EXISTS {t}")
 
 
+def _migrate_legacy_postgres(conn: PostgresConnectionWrapper) -> None:
+    """Drop legacy v1 tables on Supabase/PostgreSQL if Stage 0 columns are missing."""
+    rows = conn.execute(
+        """
+        SELECT column_name FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'batches'
+        """
+    ).fetchall()
+    if rows:
+        cols = {r["column_name"] if isinstance(r, dict) else r[0] for r in rows}
+        if "active_price_paise" not in cols:
+            logger.info("Detected legacy v1 PostgreSQL schema without active_price_paise; migrating to Stage 0 schema.")
+            conn.executescript(
+                """
+                DROP TABLE IF EXISTS
+                    spoilage_reports, wallet_transactions, custody_events,
+                    batch_reviews, batch_documents, readings, batches, policy,
+                    quarantine, spoilage_incidents, users, telemetry_history,
+                    audit_trail, replay_events, replay_latest_timestamps,
+                    device_telemetry, device_assignments, iot_devices
+                CASCADE;
+                """
+            )
+
+
 def init_db(db_path: Optional[str | pathlib.Path] = None) -> pathlib.Path | str:
     if is_postgres():
         db_url = os.environ["DATABASE_URL"]
         try:
             conn = get_connection()
             if isinstance(conn, PostgresConnectionWrapper):
+                _migrate_legacy_postgres(conn)
                 if MIGRATION_PATH.exists():
                     with open(MIGRATION_PATH, "r", encoding="utf-8") as f:
                         conn.executescript(f.read())
@@ -470,7 +496,7 @@ def init_db(db_path: Optional[str | pathlib.Path] = None) -> pathlib.Path | str:
                 return db_url
             conn.close()
         except Exception as e:
-            logger.warning("PostgreSQL init failed (%s); falling back to SQLite", e)
+            logger.error("PostgreSQL init failed (%s); falling back to SQLite", e)
 
     target = pathlib.Path(db_path) if db_path else get_db_path()
     target.parent.mkdir(parents=True, exist_ok=True)

@@ -4,8 +4,13 @@
  * timeout handling, and consistent JSON error propagation.
  */
 
-export const API_BASE_URL = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL)
-  ? import.meta.env.VITE_API_BASE_URL
+const rawViteApiUrl =
+  typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL
+    ? String(import.meta.env.VITE_API_BASE_URL).trim().replace(/\/+$/, '')
+    : '';
+
+export const API_BASE_URL = rawViteApiUrl
+  ? rawViteApiUrl
   : (typeof window !== 'undefined' && window.location && window.location.hostname && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1')
     ? `http://${window.location.hostname}:8000`
     : 'http://localhost:8000';

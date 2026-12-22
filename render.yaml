@@ -8,7 +8,7 @@ services:
     plan: free
     region: singapore            # closest Render region to Supabase ap-south-1 (Mumbai)
     branch: main
-    buildCommand: pip install -r backend/requirements.txt -r trust-layer/requirements.txt
+    buildCommand: pip install -r backend/requirements.txt
     # Start uvicorn directly: run.py would seed (TRUNCATE) the database on every boot.
     startCommand: cd backend && uvicorn main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
     healthCheckPath: /health
@@ -30,6 +30,8 @@ services:
       - key: PRIVATE_KEY         # dedicated Amoy relayer key holding the contract roles; never Hardhat #0
         sync: false
       - key: PINATA_JWT          # without it documents only get a local, non-IPFS content hash
+        sync: false
+      - key: INR_WALLET_LEDGER_ADDRESS
         sync: false
       - key: PRODUCT_REGISTRY_ADDRESS
         sync: false

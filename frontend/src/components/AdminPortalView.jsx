@@ -38,6 +38,7 @@ export const AdminPortalView = ({ currentTab = 'explorer', onSelectTab }) => {
   const [resetting, setResetting] = useState(false);
   const [hardResetEvm, setHardResetEvm] = useState(false);
   const [confirmReset, setConfirmReset] = useState('');
+  const [adminToken, setAdminToken] = useState('');
   const [actionResult, setActionResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
   const [pausingContract, setPausingContract] = useState('');
@@ -105,6 +106,12 @@ export const AdminPortalView = ({ currentTab = 'explorer', onSelectTab }) => {
     } catch (_) {}
   };
 
+  const buildAdminHeaders = (extra = {}) => {
+    const h = { ...extra };
+    if (adminToken.trim()) h['X-Admin-Token'] = adminToken.trim();
+    return h;
+  };
+
   const handleTogglePause = async (contractName, isPaused) => {
     setPausingContract(contractName);
     setErrorMsg(null);
@@ -112,7 +119,7 @@ export const AdminPortalView = ({ currentTab = 'explorer', onSelectTab }) => {
       const ep = isPaused ? '/admin/contracts/unpause' : '/admin/contracts/pause';
       const res = await fetch(`${API_BASE_URL}${ep}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildAdminHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ contract: contractName }),
       });
       const body = await res.json().catch(() => ({}));
@@ -130,7 +137,7 @@ export const AdminPortalView = ({ currentTab = 'explorer', onSelectTab }) => {
     try {
       const res = await fetch(`${API_BASE_URL}/admin/wallets/fund`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildAdminHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ role: roleKey, amount_paise: 1_000_000 }),
       });
       if (!res.ok) {
@@ -151,6 +158,7 @@ export const AdminPortalView = ({ currentTab = 'explorer', onSelectTab }) => {
     try {
       const res = await fetch(`${API_BASE_URL}/admin/seed?reset_first=true&reset_chain=false`, {
         method: 'POST',
+        headers: buildAdminHeaders(),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.detail || 'On-chain seeding failed');
@@ -176,7 +184,10 @@ export const AdminPortalView = ({ currentTab = 'explorer', onSelectTab }) => {
     try {
       const res = await fetch(
         `${API_BASE_URL}/admin/reset?reset_chain=${hardResetEvm ? 'true' : 'false'}`,
-        { method: 'POST' }
+        {
+          method: 'POST',
+          headers: buildAdminHeaders(),
+        }
       );
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.detail || 'System reset failed');
@@ -682,6 +693,19 @@ export const AdminPortalView = ({ currentTab = 'explorer', onSelectTab }) => {
                 `SpoilageLogged` degradation, and `ColdChainMonitor` records so evaluators can
                 immediately inspect real blocks in the Live Blockchain Explorer.
               </p>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#666057] mb-1">
+                  Optional Production `X-Admin-Token` (required when `APP_ENV=production`)
+                </label>
+                <input
+                  type="password"
+                  value={adminToken}
+                  onChange={(e) => setAdminToken(e.target.value)}
+                  placeholder="Enter Render ADMIN_API_TOKEN (blank for local dev)"
+                  className="w-full px-3 py-2 rounded-xl bg-[#FAF7F0] border border-[#E6E1D5] text-xs font-mono text-[#2D2620]"
+                />
+              </div>
 
               <button
                 type="button"
