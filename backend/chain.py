@@ -247,13 +247,19 @@ def _fee_params() -> dict:
         base_fee = w3.eth.get_block("latest").get("baseFeePerGas")
     except Exception:
         base_fee = None
+    max_prio_env = os.getenv("MAX_PRIORITY_FEE_GWEI", "").strip()
     if base_fee is not None:
         try:
             priority = w3.eth.max_priority_fee
         except Exception:
             priority = Web3.to_wei(1, "gwei")
         priority = max(priority, MIN_PRIORITY_FEE_WEI)
-        return {"maxPriorityFeePerGas": priority, "maxFeePerGas": base_fee * 2 + priority}
+        if max_prio_env:
+            priority = min(priority, Web3.to_wei(float(max_prio_env), "gwei"))
+            max_fee = base_fee + priority + Web3.to_wei(12, "gwei")
+        else:
+            max_fee = base_fee * 2 + priority
+        return {"maxPriorityFeePerGas": priority, "maxFeePerGas": max_fee}
     return {"gasPrice": max(w3.eth.gas_price, MIN_PRIORITY_FEE_WEI)}
 
 
