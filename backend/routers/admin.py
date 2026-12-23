@@ -1,19 +1,109 @@
+import json
 from fastapi import APIRouter, HTTPException, Query
 
 import chain
 import projection
-from common import PARTICIPANT_ADDRESSES, ROLE_LABELS, ROLE_TO_ONCHAIN_MAP, normalize_role
+from common import PARTICIPANT_ADDRESSES, ROLE_LABELS, ROLE_TO_ONCHAIN_MAP, format_local_timestamp, normalize_role
 from db import get_connection, reset_system_data, run_db
 from schemas import AuthLoginRequest, ContractPauseRequest, RoleGrantRequest, WalletFundRequest
 
 router = APIRouter()
 
 
+def _indexed_agrichain_txs_sync(limit: int = 100):
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            """
+            SELECT wt.*, b.crop_name
+            FROM wallet_transactions wt
+            LEFT JOIN batches b ON b.batch_id = wt.batch_id
+            ORDER BY wt.id DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        out = []
+        for r in rows:
+            params = {}
+            if r["params_json"]:
+                try:
+                    params = json.loads(r["params_json"])
+                except Exception:
+                    params = {}
+            out.append({
+                "id": int(r["id"]),
+                "batchId": r["batch_id"],
+                "cropName": r["crop_name"],
+                "txHash": r["tx_hash"],
+                "blockNumber": r["block_number"],
+                "gasUsed": int(r["gas_used"] or 0),
+                "eventType": r["event_type"],
+                "actorRole": r["actor_role"],
+                "actorLabel": ROLE_LABELS.get(r["actor_role"], r["actor_role"]),
+                "buyerRole": r["buyer_role"],
+                "sellerRole": r["seller_role"],
+                "buyerLabel": ROLE_LABELS.get(r["buyer_role"], r["buyer_role"]) if r["buyer_role"] else None,
+                "sellerLabel": ROLE_LABELS.get(r["seller_role"], r["seller_role"]) if r["seller_role"] else None,
+                "buyerAddress": r["buyer_address"],
+                "sellerAddress": r["seller_address"],
+                "amountPaise": int(r["amount_paise"] or 0),
+                "stage": r["stage"],
+                "remark": r["remark"],
+                "contractName": r["contract_name"],
+                "functionName": r["function_name"],
+                "params": params,
+                "occurredAt": format_local_timestamp(r["occurred_at"], "%Y-%m-%d %H:%M:%S"),
+            })
+        return out
+    finally:
+        conn.close()
+
+
 @router.get("/admin/blockchain")
 @router.get("/api/admin/blockchain")
 async def get_admin_blockchain(limit: int = Query(20, ge=1, le=100)):
-    """Live EVM RPC inspection: mined blocks, gas metrics, decoded transactions & Solidity events."""
-    return await chain.exec_chain(chain.get_recent_blocks, limit)
+    """Live EVM RPC inspection + indexed AgriChain contract transactions."""
+    rpc_data, indexed_txs = (
+        await chain.exec_chain(chain.get_recent_blocks, limit),
+        await run_db(_indexed_agrichain_txs_sync, 100),
+    )
+    cid = rpc_data.get("chainId") or chain.modular_deployments.get("chainId", 31337)
+    rpc_data["network"] = "Polygon Amoy Testnet" if cid == 80002 else chain.modular_deployments.get("network", "localhost")
+    rpc_data["explorerBaseUrl"] = "https://amoy.polygonscan.com" if cid == 80002 else None
+    rpc_data["contracts"] = chain._contract_map()
+    rpc_data["agrichainTransactions"] = indexed_txs
+    return rpc_data
+
+
+@router.get("/admin/blockchain/tx/{tx_hash}")
+@router.get("/api/admin/blockchain/tx/{tx_hash}")
+async def inspect_blockchain_tx(tx_hash: str):
+    """Inspect and decode any live transaction hash directly from the EVM RPC node."""
+    try:
+        data = await chain.exec_chain(chain.inspect_transaction, tx_hash)
+        cid = data.get("chainId")
+        data["explorerBaseUrl"] = "https://amoy.polygonscan.com" if cid == 80002 else None
+        return data
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=f"Transaction not found on EVM node: {e}")
+
+
+@router.get("/admin/blockchain/block/{block_number}")
+@router.get("/api/admin/blockchain/block/{block_number}")
+async def inspect_blockchain_block(block_number: int):
+    """Inspect and decode any specific block number directly from the EVM RPC node."""
+    try:
+        data = await chain.exec_chain(chain.inspect_block, block_number)
+        cid = data.get("chainId")
+        data["explorerBaseUrl"] = "https://amoy.polygonscan.com" if cid == 80002 else None
+        return data
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=f"Block #{block_number} not found on EVM node: {e}")
 
 
 def _contracts_projection_sync():

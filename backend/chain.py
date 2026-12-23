@@ -720,6 +720,33 @@ def _decode_tx_item(tx, receipt, contract_map_by_name: dict) -> Dict[str, Any]:
     }
 
 
+def _contract_map() -> Dict[str, Optional[str]]:
+    return {
+        "INRWalletLedger": wallet_ledger_addr,
+        "ProductRegistry": product_registry_addr,
+        "CustodyTransfer": custody_transfer_addr,
+        "ColdChainMonitor": cold_chain_monitor_addr,
+        "PolicyConfig": policy_config_addr,
+    }
+
+
+def _format_block_summary(blk, txs_out: List[Dict[str, Any]]) -> Dict[str, Any]:
+    b_hash = blk["hash"].hex() if isinstance(blk["hash"], (bytes, bytearray)) else str(blk["hash"])
+    p_hash = blk["parentHash"].hex() if isinstance(blk["parentHash"], (bytes, bytearray)) else str(blk["parentHash"])
+    return {
+        "number": int(blk["number"]),
+        "hash": b_hash if b_hash.startswith("0x") else f"0x{b_hash}",
+        "parentHash": p_hash if p_hash.startswith("0x") else f"0x{p_hash}",
+        "timestamp": int(blk["timestamp"]),
+        "timestampIso": datetime.fromtimestamp(int(blk["timestamp"]), tz=timezone.utc).isoformat(),
+        "gasUsed": int(blk["gasUsed"]),
+        "gasLimit": int(blk["gasLimit"]),
+        "txCount": len(blk.transactions),
+        "agrichainTxCount": len(txs_out),
+        "transactions": txs_out,
+    }
+
+
 def get_recent_blocks(limit: int = 20) -> Dict[str, Any]:
     """Query live mined blocks, gas metrics, and decoded contract transactions from EVM RPC."""
     try:
@@ -731,13 +758,7 @@ def get_recent_blocks(limit: int = 20) -> Dict[str, Any]:
         return {"connected": False, "chainId": None, "latestBlock": 0, "blocks": [], "error": str(e)}
     start_block = max(0, latest - limit + 1)
     block_nums = list(range(latest, start_block - 1, -1))
-    contract_map = {
-        "INRWalletLedger": wallet_ledger_addr,
-        "ProductRegistry": product_registry_addr,
-        "CustodyTransfer": custody_transfer_addr,
-        "ColdChainMonitor": cold_chain_monitor_addr,
-        "PolicyConfig": policy_config_addr,
-    }
+    contract_map = _contract_map()
 
     def fetch_block(bn: int):
         return w3.eth.get_block(bn, full_transactions=True)
@@ -766,8 +787,6 @@ def get_recent_blocks(limit: int = 20) -> Dict[str, Any]:
 
     blocks_out = []
     for blk in raw_blocks:
-        b_hash = blk["hash"].hex() if isinstance(blk["hash"], (bytes, bytearray)) else str(blk["hash"])
-        p_hash = blk["parentHash"].hex() if isinstance(blk["parentHash"], (bytes, bytearray)) else str(blk["parentHash"])
         matching_txs = [
             tx for tx in blk.transactions
             if (tx.get("to") or "").lower() in watched_addrs
@@ -778,17 +797,7 @@ def get_recent_blocks(limit: int = 20) -> Dict[str, Any]:
             _decode_tx_item(tx, receipts_map.get(tx["hash"]), contract_map)
             for tx in matching_txs
         ]
-        blocks_out.append({
-            "number": int(blk["number"]),
-            "hash": b_hash if b_hash.startswith("0x") else f"0x{b_hash}",
-            "parentHash": p_hash if p_hash.startswith("0x") else f"0x{p_hash}",
-            "timestamp": int(blk["timestamp"]),
-            "timestampIso": datetime.fromtimestamp(int(blk["timestamp"]), tz=timezone.utc).isoformat(),
-            "gasUsed": int(blk["gasUsed"]),
-            "gasLimit": int(blk["gasLimit"]),
-            "txCount": len(blk.transactions),
-            "transactions": txs_out,
-        })
+        blocks_out.append(_format_block_summary(blk, txs_out))
 
     return {
         "connected": True,
@@ -796,6 +805,54 @@ def get_recent_blocks(limit: int = 20) -> Dict[str, Any]:
         "latestBlock": latest,
         "blocks": blocks_out,
     }
+
+
+def inspect_transaction(tx_hash: str) -> Dict[str, Any]:
+    """Fetch and decode a live EVM transaction, receipt, inputs, and emitted events."""
+    clean_hash = tx_hash.strip()
+    if not clean_hash.startswith("0x") or len(clean_hash) != 66:
+        raise ValueError("Invalid transaction hash (expected 0x + 64 hex characters)")
+    tx = w3.eth.get_transaction(clean_hash)
+    receipt = w3.eth.get_transaction_receipt(clean_hash)
+    blk = w3.eth.get_block(int(receipt["blockNumber"]), full_transactions=False) if receipt else None
+
+    contract_map = _contract_map()
+    item = _decode_tx_item(tx, receipt, contract_map)
+    item.update({
+        "blockNumber": int(receipt["blockNumber"]) if receipt else None,
+        "blockHash": ("0x" + blk["hash"].hex()) if blk and isinstance(blk.get("hash"), (bytes, bytearray)) else (str(blk.get("hash")) if blk else None),
+        "timestamp": int(blk["timestamp"]) if blk else None,
+        "timestampIso": datetime.fromtimestamp(int(blk["timestamp"]), tz=timezone.utc).isoformat() if blk else None,
+        "transactionIndex": int(receipt["transactionIndex"]) if receipt else None,
+        "nonce": int(tx.get("nonce", 0)),
+        "effectiveGasPriceWei": int(receipt.get("effectiveGasPrice") or tx.get("gasPrice") or 0) if receipt else int(tx.get("gasPrice") or 0),
+        "logCount": len(getattr(receipt, "logs", []) or []),
+        "chainId": int(w3.eth.chain_id),
+    })
+    return item
+
+
+def inspect_block(block_number: int) -> Dict[str, Any]:
+    """Fetch and decode a specific block and its AgriChain/matching transactions from EVM RPC."""
+    if block_number < 0:
+        raise ValueError("Block number must be non-negative")
+    blk = w3.eth.get_block(block_number, full_transactions=True)
+    contract_map = _contract_map()
+    watched_addrs = {
+        a.lower()
+        for a in (*contract_map.values(), *PARTICIPANT_ADDRESSES.values(), owner_address)
+        if a
+    }
+    matching = [
+        tx for tx in blk.transactions
+        if (tx.get("to") or "").lower() in watched_addrs
+        or (tx.get("from") or "").lower() in watched_addrs
+        or _is_local_hardhat()
+    ]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        receipts = list(pool.map(w3.eth.get_transaction_receipt, [t["hash"] for t in matching[:50]]))
+    txs_out = [_decode_tx_item(tx, r, contract_map) for tx, r in zip(matching[:50], receipts)]
+    return {"chainId": int(w3.eth.chain_id), "block": _format_block_summary(blk, txs_out)}
 
 
 def reset_evm_and_redeploy() -> Dict[str, Any]:

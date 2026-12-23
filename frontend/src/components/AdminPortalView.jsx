@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { API_BASE_URL } from '../utils/api';
 import { formatInr } from '../Farmer/utils/format';
+import { BlockchainExplorerPanel } from './BlockchainExplorerPanel';
 
 export const AdminPortalView = ({ currentTab = 'explorer', onSelectTab }) => {
   const activeTab = ['explorer', 'contracts', 'seed-reset'].includes(currentTab)
@@ -203,8 +204,6 @@ export const AdminPortalView = ({ currentTab = 'explorer', onSelectTab }) => {
     }
   };
 
-  const blocks = blockchainData?.blocks || [];
-  const totalGasRecent = blocks.reduce((acc, b) => acc + Number(b.gasUsed || 0), 0);
   const stateMachine = contractsData?.stateMachine || {};
   const wallets = contractsData?.wallets || [];
   const contracts = contractsData?.contracts || {};
@@ -262,183 +261,13 @@ export const AdminPortalView = ({ currentTab = 'explorer', onSelectTab }) => {
       {/* PAGE 1: LIVE BLOCKCHAIN EXPLORER                             */}
       {/* ============================================================ */}
       {activeTab === 'explorer' && (
-        <div className="space-y-5">
-          {/* Live RPC Telemetry Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white rounded-2xl border border-[#E6E1D5] p-4 shadow-xs">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#666057] block">
-                EVM Node Status
-              </span>
-              <span
-                className={`text-lg font-extrabold mt-1 inline-flex items-center gap-1.5 ${
-                  blockchainData?.connected ? 'text-[#1E7E34]' : 'text-red-700'
-                }`}
-              >
-                <span
-                  className={`w-2.5 h-2.5 rounded-full ${
-                    blockchainData?.connected ? 'bg-[#1E7E34]' : 'bg-red-600'
-                  }`}
-                />
-                {blockchainData?.connected ? 'Connected (Live RPC)' : 'Disconnected'}
-              </span>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-[#E6E1D5] p-4 shadow-xs">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#666057] block">
-                Chain ID
-              </span>
-              <span className="text-2xl font-extrabold font-mono text-[#2D2620] mt-1 block">
-                {blockchainData?.chainId ?? '—'}
-              </span>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-[#E6E1D5] p-4 shadow-xs">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#666057] block">
-                Latest Mined Block
-              </span>
-              <span className="text-2xl font-extrabold font-mono text-[#3D4E2A] mt-1 block">
-                #{blockchainData?.latestBlock ?? 0}
-              </span>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-[#E6E1D5] p-4 shadow-xs flex items-center justify-between">
-              <div>
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#666057] block">
-                  Recent Window Gas
-                </span>
-                <span className="text-xl font-extrabold font-mono text-[#2D2620] mt-1 block">
-                  {totalGasRecent.toLocaleString('en-IN')}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={loadBlockchain}
-                className="p-2.5 rounded-xl bg-[#FAF7F0] border border-[#E6E1D5] hover:bg-[#F4F5E6] cursor-pointer"
-                title="Refresh Blocks"
-              >
-                <RefreshCw className={`w-4 h-4 text-[#3D4E2A] ${loadingExplorer ? 'animate-spin' : ''}`} />
-              </button>
-            </div>
-          </div>
-
-          {/* Mined Blocks List */}
-          <div className="space-y-3">
-            {blocks.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-[#E6E1D5] p-8 text-center text-xs text-[#666057]">
-                {loadingExplorer ? 'Querying EVM node...' : 'No mined blocks found.'}
-              </div>
-            ) : (
-              blocks.map((blk) => {
-                const isExpanded = Boolean(expandedBlocks[blk.number]);
-                return (
-                  <div
-                    key={blk.number}
-                    data-block-number={blk.number}
-                    className="bg-white rounded-2xl border border-[#E6E1D5] shadow-xs overflow-hidden"
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedBlocks((prev) => ({ ...prev, [blk.number]: !prev[blk.number] }))
-                      }
-                      className="w-full p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-[#FAF7F0]/70 transition-colors cursor-pointer"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-extrabold text-white bg-[#3D4E2A] px-2.5 py-0.5 rounded-md">
-                            Block #{blk.number}
-                          </span>
-                          <span className="font-mono text-xs text-[#2D2620] font-bold">
-                            {blk.hash?.slice(0, 18)}...{blk.hash?.slice(-8)}
-                          </span>
-                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#FAF7F0] border border-[#E6E1D5] text-[#666057]">
-                            {blk.txCount} Tx{blk.txCount === 1 ? '' : 's'}
-                          </span>
-                        </div>
-                        <div className="text-[11px] font-mono text-[#666057]">
-                          Parent: {blk.parentHash?.slice(0, 14)}... • {blk.timestampIso}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-3">
-                        <div className="text-right text-xs font-mono">
-                          <span className="font-bold text-[#2D2620] block">
-                            {Number(blk.gasUsed || 0).toLocaleString('en-IN')} gas
-                          </span>
-                          <span className="text-[10px] text-[#666057]">
-                            Limit: {Number(blk.gasLimit || 0).toLocaleString('en-IN')}
-                          </span>
-                        </div>
-                        <div className="w-8 h-8 rounded-full bg-[#FAF7F0] border border-[#E6E1D5] flex items-center justify-center text-[#666057]">
-                          {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                        </div>
-                      </div>
-                    </button>
-
-                    {isExpanded && (
-                      <div className="px-4 sm:px-5 pb-5 pt-3 border-t border-[#E6E1D5] bg-[#FAF7F0]/50 space-y-3 text-xs">
-                        {blk.transactions.length === 0 ? (
-                          <p className="text-[#666057]">Genesis / empty block (0 transactions).</p>
-                        ) : (
-                          blk.transactions.map((tx) => (
-                            <div
-                              key={tx.txHash}
-                              className="bg-white rounded-2xl border border-[#E6E1D5] p-4 space-y-3"
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="font-mono font-extrabold text-[#3D4E2A] bg-[#F4F5E6] border border-[#C2CBAD] px-2.5 py-0.5 rounded-md">
-                                    {tx.contractName}.{tx.functionName}
-                                  </span>
-                                  <span className="text-[11px] font-bold text-[#2D2620]">
-                                    {tx.fromRole} → {tx.toRole}
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-2 font-mono">
-                                  {tx.paiseSettled > 0 && (
-                                    <span className="font-extrabold text-[#1E7E34] bg-[#EBF3E8] border border-[#B7D7B2] px-2 py-0.5 rounded-full">
-                                      Settled {formatInr(tx.paiseSettled)} ({tx.paiseSettled} paise)
-                                    </span>
-                                  )}
-                                  <span className="text-[#666057]">
-                                    {Number(tx.gasUsed || 0).toLocaleString('en-IN')} gas
-                                  </span>
-                                </div>
-                              </div>
-
-                              <div className="font-mono text-[11px] text-[#666057] break-all">
-                                TxHash: <strong className="text-[#2D2620]">{tx.txHash}</strong>
-                              </div>
-
-                              {tx.events && tx.events.length > 0 && (
-                                <div className="space-y-1.5 pt-1">
-                                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#666057] block">
-                                    Decoded Solidity Events ({tx.events.length})
-                                  </span>
-                                  {tx.events.map((ev, eIdx) => (
-                                    <div
-                                      key={`${ev.event}-${eIdx}`}
-                                      className="p-2.5 rounded-xl bg-[#FAF7F0] border border-[#E6E1D5] font-mono text-[11px] space-y-1"
-                                    >
-                                      <div className="font-extrabold text-[#3D4E2A]">{ev.event}</div>
-                                      <div className="text-[#666057] break-all">
-                                        {JSON.stringify(ev.args)}
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
+        <BlockchainExplorerPanel
+          blockchainData={blockchainData}
+          loadingExplorer={loadingExplorer}
+          onRefresh={loadBlockchain}
+          expandedBlocks={expandedBlocks}
+          setExpandedBlocks={setExpandedBlocks}
+        />
       )}
 
       {/* ============================================================ */}
