@@ -11,7 +11,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { API_BASE_URL } from '../../utils/api';
-import { formatInr } from '../../Farmer/utils/format';
+import { formatInr, formatRateInr } from '../../Farmer/utils/format';
 
 export const ConsumerTransactionsView = ({ onInspectOrigin }) => {
   const [wallet, setWallet] = useState(null);
@@ -164,11 +164,10 @@ export const ConsumerTransactionsView = ({ onInspectOrigin }) => {
                           isDebit ? 'text-[#B85C38]' : 'text-[#2D2620]'
                         }`}
                       >
-                        {isDebit ? '-' : ''}
-                        {formatInr(tx.amountPaise)}
+                        {trail?.batchQtyKg ? formatRateInr(tx.amountPaise, trail.batchQtyKg) : `${isDebit ? '-' : ''}${formatInr(tx.amountPaise)}`}
                       </span>
                       <span className="block text-[10px] font-mono text-[#666057]">
-                        Block #{tx.blockNumber ?? '—'}
+                        {isDebit ? '-' : ''}{formatInr(tx.amountPaise)} • Block #{tx.blockNumber ?? '—'}
                       </span>
                     </div>
                     <div className="w-8 h-8 rounded-full bg-[#FAF7F0] border border-[#E6E1D5] flex items-center justify-center text-[#666057]">
@@ -214,8 +213,10 @@ export const ConsumerTransactionsView = ({ onInspectOrigin }) => {
                             Farmer Fair Share
                           </span>
                           <span className="font-mono font-bold text-[#1E4620] block mt-1">
-                            {trail?.farmerPricePaise ? formatInr(trail.farmerPricePaise) : '—'}
-                            {trail?.farmerSharePct ? ` (${trail.farmerSharePct}%)` : ''}
+                            {trail?.farmerPricePaise
+                              ? `${formatRateInr(trail.farmerPricePaise, trail?.batchQtyKg)} (${formatInr(trail.farmerPricePaise)})`
+                              : '—'}
+                            {trail?.farmerSharePct ? ` • ${trail.farmerSharePct}%` : ''}
                           </span>
                         </div>
                         {onInspectOrigin && (

@@ -14,7 +14,7 @@ import {
 import { API_BASE_URL } from '../../utils/api';
 import { getBatchQRCodeImageUrl, getBatchConsumerPassportUrl } from '../../utils/qrHelper';
 import { BatchDropdownSelector } from '../../Farmer/components/BatchDropdownSelector';
-import { formatInr, getStateStyle, getBatchIdValue } from '../../Farmer/utils/format';
+import { formatInr, formatRateInr, getStateStyle, getBatchIdValue } from '../../Farmer/utils/format';
 
 function extractBatchIdFromInput(raw) {
   const txt = String(raw || '').trim();
@@ -181,6 +181,7 @@ export const OriginQRTraceView = ({ initialBatchId = '', onSelectBatchId }) => {
   };
 
   const priceTrail = traceData?.priceTrail;
+  const qtyKg = priceTrail?.batchQtyKg ?? traceData?.quantityKg ?? null;
   const finalPricePaise = priceTrail?.consumerPricePaise ?? priceTrail?.activePricePaise ?? 0;
   const farmerSharePaise = priceTrail?.farmerPricePaise ?? 0;
   const farmerSharePct =
@@ -394,7 +395,10 @@ export const OriginQRTraceView = ({ initialBatchId = '', onSelectBatchId }) => {
                     {traceData.currentState === 'SOLD' ? 'Final Price Paid (Consumer)' : 'Active Retail Price'}
                   </span>
                   <span className="text-2xl font-extrabold font-mono text-[#2D2620] mt-1 block">
-                    {formatInr(finalPricePaise)}
+                    {formatRateInr(finalPricePaise, qtyKg)}
+                  </span>
+                  <span className="text-[11px] font-mono text-[#666057] block mt-0.5">
+                    Lot Total ({traceData.quantity}): {formatInr(finalPricePaise)}
                   </span>
                 </div>
 
@@ -403,7 +407,10 @@ export const OriginQRTraceView = ({ initialBatchId = '', onSelectBatchId }) => {
                     Farmer Direct Earnings
                   </span>
                   <span className="text-2xl font-extrabold font-mono text-[#1E4620] mt-1 block">
-                    {formatInr(farmerSharePaise)}
+                    {formatRateInr(farmerSharePaise, qtyKg)}
+                  </span>
+                  <span className="text-[11px] font-mono text-[#1E4620]/80 block mt-0.5">
+                    Lot Total ({traceData.quantity}): {formatInr(farmerSharePaise)}
                   </span>
                 </div>
               </div>
@@ -456,12 +463,12 @@ export const OriginQRTraceView = ({ initialBatchId = '', onSelectBatchId }) => {
                           {rep.reporterRole} • {rep.stageLabel}
                         </span>
                         <span className="font-mono text-red-700">
-                          -{formatInr(rep.deductionPaise)}
+                          -{formatRateInr(rep.deductionPaise, qtyKg)} ({formatInr(rep.deductionPaise)})
                         </span>
                       </div>
                       <p className="text-[#2D2620]">“{rep.remark}”</p>
                       <div className="text-[11px] font-mono text-[#666057]">
-                        {formatInr(rep.priceBeforePaise)} → {formatInr(rep.priceAfterPaise)} •{' '}
+                        {formatRateInr(rep.priceBeforePaise, qtyKg)} → {formatRateInr(rep.priceAfterPaise, qtyKg)} •{' '}
                         {rep.reportedAt}
                       </div>
                     </div>

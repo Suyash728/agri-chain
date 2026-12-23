@@ -12,6 +12,7 @@ import { API_BASE_URL } from '../../utils/api';
 import {
   CATEGORY_META,
   formatInr,
+  formatRateInr,
   getProduceImage,
   resolveCategoryImage,
 } from '../../Farmer/utils/format';
@@ -411,21 +412,26 @@ export const HomeView = ({
                       </div>
 
                       <div className="space-y-2.5 pt-2 border-t border-[#FAF7F0]">
-                        <div className="flex items-baseline justify-between">
+                        <div className="flex items-start justify-between gap-2">
                           <div>
-                            <span className="text-lg font-extrabold font-mono text-[#3D4E2A]">
-                              {formatInr(product.pricePaise)}
-                            </span>
-                            {product.originalPricePaise && (
-                              <span className="text-xs font-mono text-[#8C8275] line-through ml-2">
-                                {formatInr(product.originalPricePaise)}
+                            <div className="flex items-baseline flex-wrap gap-1.5">
+                              <span className="text-lg font-extrabold font-mono text-[#3D4E2A]">
+                                {formatRateInr(product.pricePaise, product.quantityKg)}
                               </span>
-                            )}
+                              {product.originalPricePaise && (
+                                <span className="text-xs font-mono text-[#8C8275] line-through">
+                                  {formatRateInr(product.originalPricePaise, product.quantityKg)}
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[11px] font-mono text-[#666057] block">
+                              Lot ({product.weight}): {formatInr(product.pricePaise)}
+                            </span>
                           </div>
                           <button
                             type="button"
                             onClick={() => onInspectOrigin && onInspectOrigin(product.batchId)}
-                            className="text-xs font-bold text-[#3D4E2A] hover:underline flex items-center gap-1 cursor-pointer"
+                            className="text-xs font-bold text-[#3D4E2A] hover:underline flex items-center gap-1 cursor-pointer mt-1"
                           >
                             <QrCode className="w-3.5 h-3.5" /> Trace
                           </button>
@@ -485,7 +491,9 @@ export const HomeView = ({
                     </div>
                     <div className="min-w-0">
                       <div className="font-extrabold text-[#2D2620] truncate">{item.name}</div>
-                      <div className="font-mono text-[#666057]">{item.batchId}</div>
+                      <div className="font-mono text-[#666057]">
+                        {item.batchId} • {formatRateInr(item.pricePaise, item.quantityKg)}
+                      </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
@@ -571,10 +579,13 @@ export const HomeView = ({
                         </span>
                       </div>
                       <p className="text-[#666057]">
-                        Origin: {ord.origin} • Paid:{' '}
+                        Origin: {ord.origin} • Rate:{' '}
                         <strong className="font-mono text-[#3D4E2A]">
-                          {formatInr(ord.totalPaise)}
+                          {formatRateInr(ord.totalPaise, ord.quantityKg)}
                         </strong>{' '}
+                        <span className="font-mono">
+                          (Paid {formatInr(ord.totalPaise)} for {Math.round(ord.quantityKg || 0)} kg)
+                        </span>{' '}
                         • {ord.date}
                       </p>
                     </div>
