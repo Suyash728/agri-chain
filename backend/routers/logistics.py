@@ -11,23 +11,51 @@ router = APIRouter()
 def _logistics_kpis_sync():
     conn = get_connection()
     try:
-        batches = conn.execute("SELECT current_state, active_price_paise FROM batches").fetchall()
+        batches = conn.execute("SELECT current_state, active_price_paise, quantity_kg FROM batches").fetchall()
         wallet = conn.execute("SELECT balance_paise, total_credited_paise, total_debited_paise FROM role_wallets WHERE role = 'logistics'").fetchone()
-        pending = sum(1 for b in batches if b["current_state"] == "REGISTERED")
-        in_transit = sum(1 for b in batches if b["current_state"] == "IN_TRANSIT")
-        delivered = sum(1 for b in batches if b["current_state"] in ("IN_STORAGE", "AT_RETAIL", "SOLD"))
+        pending_batches = [b for b in batches if b["current_state"] == "REGISTERED"]
+        transit_batches = [b for b in batches if b["current_state"] == "IN_TRANSIT"]
+        delivered_batches = [b for b in batches if b["current_state"] in ("IN_STORAGE", "AT_RETAIL", "SOLD")]
+
+        pending = len(pending_batches)
+        in_transit = len(transit_batches)
+        delivered = len(delivered_batches)
+        pending_kg = sum(float(b["quantity_kg"] or 0) for b in pending_batches)
+        in_transit_kg = sum(float(b["quantity_kg"] or 0) for b in transit_batches)
+        total_cargo_tonnes = round((pending_kg + in_transit_kg) / 1000.0, 2)
+        fleet_value_paise = sum(int(b["active_price_paise"] or 0) for b in transit_batches)
+
         spoilage_count = conn.execute("SELECT COUNT(*) as cnt FROM spoilage_reports WHERE reporter_role = 'logistics'").fetchone()["cnt"]
+        readings_row = conn.execute(
+            "SELECT COUNT(*) as total, SUM(CASE WHEN verdict = 'VALID' THEN 1 ELSE 0 END) as valid_cnt FROM readings"
+        ).fetchone()
+        total_readings = int(readings_row["total"] or 0) if readings_row else 0
+        valid_readings = int(readings_row["valid_cnt"] or 0) if readings_row and readings_row["valid_cnt"] is not None else 0
+        cold_chain_health_pct = round((valid_readings * 100.0) / total_readings, 1) if total_readings > 0 else 100.0
+        esp32_frames = conn.execute("SELECT COUNT(*) as cnt FROM device_telemetry").fetchone()["cnt"]
+
         bal_paise = int(wallet["balance_paise"]) if wallet else 0
+        credited_paise = int(wallet["total_credited_paise"] or 0) if wallet else 0
+        debited_paise = int(wallet["total_debited_paise"] or 0) if wallet else 0
         return {
             "walletBalancePaise": bal_paise,
             "walletBalanceInr": f"₹ {bal_paise / 100:,.2f}",
+            "totalCreditedPaise": credited_paise,
+            "totalDebitedPaise": debited_paise,
             "pendingPickups": pending,
             "pendingOrders": pending,
+            "pendingKg": round(pending_kg, 1),
             "inTransitCount": in_transit,
             "shipmentsInTransit": in_transit,
             "totalShipments": in_transit,
+            "inTransitKg": round(in_transit_kg, 1),
+            "totalCargoTonnes": total_cargo_tonnes,
+            "fleetValuePaise": fleet_value_paise,
             "deliveredCount": delivered,
             "spoilageReportsCount": int(spoilage_count),
+            "coldChainHealthPct": cold_chain_health_pct,
+            "totalReadingsCount": total_readings,
+            "esp32FramesCount": int(esp32_frames),
         }
     finally:
         conn.close()

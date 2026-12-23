@@ -21,7 +21,7 @@ export const ConsumerHeader = ({
 
   return (
     <header className="bg-[#FAF7F0] pt-4 pb-3 z-30 border-b border-[#E6E1D5] flex flex-col gap-3 flex-shrink-0">
-      <div className="px-4 md:px-8 flex flex-wrap justify-between items-center gap-3 pr-4 md:pr-[470px]">
+      <div className="px-4 md:px-8 flex flex-wrap justify-between items-center gap-3">
         <div>
           <span className="text-xs font-extrabold text-[#556B2F] uppercase tracking-wider flex items-center gap-1.5">
             Single-Entity Role • CONSUMER_ROLE

@@ -80,3 +80,54 @@ export function getBatchHarvestDate(batch) {
   if (!raw) return 'Not recorded';
   return String(raw).slice(0, 10);
 }
+
+export const CATEGORY_META = [
+  { id: 'fruits', name: 'Fruits', image: '/images/fruits_ref.png' },
+  { id: 'vegetables', name: 'Vegetables', image: '/images/vegetables_ref.png' },
+  { id: 'grains', name: 'Grains', image: '/images/grains_ref.png' },
+  { id: 'pulses', name: 'Pulses & Legumes', image: '/images/pulses_ref.png' },
+  { id: 'spices', name: 'Spices', image: '/images/spices_ref.png' },
+  { id: 'dryfruits', name: 'Dry Fruits & Nuts', image: '/images/dryfruits_ref.png' },
+];
+
+export function resolveCategoryImage(category) {
+  const cat = String(category || '').toLowerCase();
+  if (cat.includes('fruit') && !cat.includes('dry')) return '/images/fruits_ref.png';
+  if (cat.includes('veg')) return '/images/vegetables_ref.png';
+  if (cat.includes('grain')) return '/images/grains_ref.png';
+  if (cat.includes('pulse') || cat.includes('legume')) return '/images/pulses_ref.png';
+  if (cat.includes('spice')) return '/images/spices_ref.png';
+  if (cat.includes('dry') || cat.includes('nut')) return '/images/dryfruits_ref.png';
+  return '/images/vegetables_ref.png';
+}
+
+export function getProduceImage(item) {
+  if (item?.image) return item.image;
+  if (item?.icon && String(item.icon).startsWith('/')) return item.icon;
+  const cn = String(
+    item?.cropName || item?.crop_name || item?.product || item?.name || ''
+  ).toLowerCase();
+  const map = [
+    ['tomato', '/images/tomato_only.png'],
+    ['potato', '/images/potato_only.png'],
+    ['mango', '/images/mango_only.png'],
+    ['banana', '/images/banana_only.png'],
+    ['apple', '/images/apple.png'],
+    ['turmeric', '/images/turmeric_only.png'],
+    ['chilli', '/images/chilli_only.png'],
+    ['chili', '/images/chilli_only.png'],
+    ['wheat', '/images/wheat_only.png'],
+    ['sharbati', '/images/wheat_only.png'],
+    ['rice', '/images/rice_only.png'],
+    ['basmati', '/images/rice_only.png'],
+    ['chickpea', '/images/chickpea_only.png'],
+    ['moong', '/images/greengram_only.png'],
+    ['toor', '/images/toor_dal.png'],
+    ['cashew', '/images/cashew_only.png'],
+    ['almond', '/images/almond_only.png'],
+  ];
+  for (const [k, img] of map) {
+    if (cn.includes(k)) return img;
+  }
+  return resolveCategoryImage(item?.category);
+}

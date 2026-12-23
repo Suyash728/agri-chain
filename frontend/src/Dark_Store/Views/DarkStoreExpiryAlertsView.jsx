@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { API_BASE_URL } from '../../utils/api';
 import { DarkStoreHeader } from '../components/DarkStoreHeader';
-import { formatInr, getStateStyle } from '../../Farmer/utils/format';
+import { formatInr, getProduceImage, getStateStyle, resolveCategoryImage } from '../../Farmer/utils/format';
 
 function formatExactRemaining(hours) {
   if (hours === null || hours === undefined) return 'Unknown shelf-life';
@@ -259,24 +259,33 @@ export const DarkStoreExpiryAlertsView = ({ onBack, onOpenNotifications }) => {
               >
                 {/* Top Info Bar */}
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-extrabold text-[#2D2620] bg-[#FAF7F0] border border-[#E6E1D5] px-2.5 py-0.5 rounded-md">
-                        {item.batchId}
-                      </span>
-                      <h3 className="text-lg font-extrabold text-[#2D2620]">{item.cropName}</h3>
-                      <span
-                        className={`text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full border ${stStyle.badgeClass}`}
-                      >
-                        {item.currentState}
-                      </span>
-                      <span
-                        className={`inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full border ${urgencyBadge}`}
-                      >
-                        <Clock className="w-3 h-3" />
-                        {item.urgency} • {formatExactRemaining(item.hoursRemaining)}
-                      </span>
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-14 h-14 rounded-2xl bg-[#FAF7F0] border border-[#E6E1D5] p-1.5 flex items-center justify-center flex-shrink-0">
+                      <img
+                        src={getProduceImage(item)}
+                        alt={item.cropName}
+                        onError={(e) => { e.currentTarget.src = resolveCategoryImage(item.category); }}
+                        className="w-full h-full object-contain"
+                      />
                     </div>
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-extrabold text-[#2D2620] bg-[#FAF7F0] border border-[#E6E1D5] px-2.5 py-0.5 rounded-md">
+                          {item.batchId}
+                        </span>
+                        <h3 className="text-lg font-extrabold text-[#2D2620]">{item.cropName}</h3>
+                        <span
+                          className={`text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full border ${stStyle.badgeClass}`}
+                        >
+                          {item.currentState}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full border ${urgencyBadge}`}
+                        >
+                          <Clock className="w-3 h-3" />
+                          {item.urgency} • {formatExactRemaining(item.hoursRemaining)}
+                        </span>
+                      </div>
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#666057]">
                       <span>Weight: {item.quantity}</span>
@@ -295,6 +304,7 @@ export const DarkStoreExpiryAlertsView = ({ onBack, onOpenNotifications }) => {
                         </span>
                       )}
                     </div>
+                  </div>
                   </div>
 
                   <div className="text-left lg:text-right">

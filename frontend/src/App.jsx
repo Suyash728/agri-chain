@@ -1,7 +1,6 @@
 import { API_BASE_URL } from './utils/api';
 import React, { useState, useEffect, useCallback } from 'react';
-import { ArrowLeft, ArrowRight, Bell, AlertTriangle, IndianRupee, Wallet } from 'lucide-react';
-import { useNotificationCount } from './utils/useNotificationCount';
+import { ArrowLeft, ArrowRight, AlertTriangle, IndianRupee, Wallet } from 'lucide-react';
 import { Sidebar as FarmerSidebar } from './Farmer/components/Sidebar';
 import { BottomNav as FarmerBottomNav } from './Farmer/components/BottomNav';
 import { Header as FarmerHeader } from './Farmer/components/Header';
@@ -47,7 +46,7 @@ import { AdminSidebar } from './components/AdminSidebar';
 import { AdminBottomNav } from './components/AdminBottomNav';
 
 // Web3 Wallet
-import { WalletProvider, WalletConnect } from './components/WalletConnect';
+import { WalletProvider } from './components/WalletConnect';
 import { LoginModal } from './components/LoginModal';
 import { SplashScreen } from './components/SplashScreen';
 import { storageGet, storageRemove, storageSet } from './utils/storage';
@@ -515,8 +514,6 @@ export default function App() {
     admin: 'Admin',
   };
 
-  const { count: unreadNotifsCount } = useNotificationCount(activeRole);
-
   const [currentUser, setCurrentUser] = useState(() => {
     const saved = storageGet('agrichain_current_user');
     if (!saved) return null;
@@ -637,29 +634,6 @@ export default function App() {
               <span>⚡</span>
               <span>Admin</span>
             </button>
-
-            <div className="h-5 w-px bg-[#E6E1D5] mx-0.5 sm:mx-1 flex-shrink-0" />
-
-            {/* Universal Notification Bell with Unread Badge */}
-            <button
-              onClick={() => setIsNotificationsOpen(true)}
-              className="relative p-1 sm:p-1.5 h-[28px] sm:h-[32px] w-[28px] sm:w-[32px] rounded-xl bg-white hover:bg-[#FAF7F0] border border-[#E6E1D5] flex items-center justify-center text-[#2D2620] cursor-pointer transition-colors shadow-2xs flex-shrink-0"
-              title="View Live Notifications & Alerts"
-            >
-              <Bell className="w-3.5 sm:w-4 h-3.5 sm:h-4 text-[#354424]" />
-              {unreadNotifsCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-3.5 sm:w-4 h-3.5 sm:h-4 rounded-full bg-[#354424] text-white text-[8px] sm:text-[9px] font-black flex items-center justify-center border border-white">
-                  {unreadNotifsCount}
-                </span>
-              )}
-            </button>
-
-            {/* Active User Account & Switch Persona Button */}
-            <WalletConnect 
-              activeRole={activeRole} 
-              currentUser={currentUser}
-              onSwitchAccount={() => setIsLoginModalOpen(true)}
-            />
           </div>
         </header>
 

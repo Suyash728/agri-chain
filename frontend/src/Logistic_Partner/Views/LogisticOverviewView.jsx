@@ -1,8 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Wallet,
-  PackageCheck,
-  Truck,
   ArrowRight,
   Cpu,
   AlertTriangle,
@@ -11,12 +8,19 @@ import {
 } from 'lucide-react';
 import { API_BASE_URL } from '../../utils/api';
 import { LogisticHeader } from '../components/LogisticHeader';
-import { formatInr, getStateStyle } from '../../Farmer/utils/format';
+import {
+  CATEGORY_META,
+  formatInr,
+  getProduceImage,
+  getStateStyle,
+  resolveCategoryImage,
+} from '../../Farmer/utils/format';
 
 export const LogisticOverviewView = ({ onSelectBatchForCustody, onNavigate, onOpenNotifications }) => {
   const [kpis, setKpis] = useState(null);
   const [availablePickups, setAvailablePickups] = useState([]);
   const [shipments, setShipments] = useState([]);
+  const [selectedCategory, setSelectedCategory] = useState('all');
   const [loading, setLoading] = useState(true);
   const [receivingId, setReceivingId] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -88,6 +92,28 @@ export const LogisticOverviewView = ({ onSelectBatchForCustody, onNavigate, onOp
   const activeTransit = shipments.filter((s) => s.state === 'IN_TRANSIT');
   const handedOff = shipments.filter((s) => s.state !== 'REGISTERED' && s.state !== 'IN_TRANSIT');
 
+  const categoryBreakdown = useMemo(() => {
+    const grouped = {};
+    for (const meta of CATEGORY_META) {
+      grouped[meta.id] = { ...meta, count: 0, totalKg: 0, totalPaise: 0 };
+    }
+    for (const s of shipments) {
+      const cid = String(s.category || 'vegetables').toLowerCase();
+      const target = grouped[cid] || grouped.vegetables;
+      target.count += 1;
+      target.totalKg += Number(s.quantityKg || 0);
+      target.totalPaise += Number(s.activePricePaise || 0);
+    }
+    return Object.values(grouped);
+  }, [shipments]);
+
+  const filteredShipments = useMemo(() => {
+    if (selectedCategory === 'all') return shipments;
+    return shipments.filter(
+      (s) => String(s.category || '').toLowerCase() === selectedCategory
+    );
+  }, [shipments, selectedCategory]);
+
   return (
     <div className="space-y-6 animate-fade-in">
       <LogisticHeader
@@ -113,64 +139,139 @@ export const LogisticOverviewView = ({ onSelectBatchForCustody, onNavigate, onOp
         </div>
       )}
 
-      {/* 4 Minimal KPI Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* 4 Illustrated KPI Cards (Farmer-style warm pastel cards + PNG artwork) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <button
           type="button"
           onClick={() => onNavigate('transactions')}
-          className="text-left bg-[#354424] text-white rounded-2xl p-4 sm:p-5 shadow-xs hover:bg-[#2A371B] transition-colors cursor-pointer"
+          style={{ backgroundColor: '#F4EEF8' }}
+          className="text-left rounded-2xl p-4 sm:p-5 border border-[#E4D7EC] flex items-center justify-between hover:shadow-md transition-all cursor-pointer"
         >
-          <div className="flex items-center justify-between text-[#D4DAC5] text-xs font-bold uppercase tracking-wider">
-            <span>INR Wallet Balance</span>
-            <Wallet className="w-4 h-4" />
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-[#3B3028] block mb-1">INR Wallet Balance</span>
+            <div className="text-xl sm:text-2xl font-extrabold font-mono text-[#2D2620] tracking-tight truncate">
+              {kpis ? formatInr(kpis.walletBalancePaise) : '₹ 0.00'}
+            </div>
+            <span className="text-[11px] font-bold text-[#7C3AED] mt-0.5 block">
+              Credited: {kpis ? formatInr(kpis.totalCreditedPaise ?? 0) : '₹ 0.00'}
+            </span>
           </div>
-          <div className="text-2xl font-extrabold font-mono mt-2">
-            {kpis ? formatInr(kpis.walletBalancePaise) : '₹ 0.00'}
+          <div className="w-14 h-14 sm:w-16 sm:h-16 flex-shrink-0 pl-2 flex items-center justify-center">
+            <img src="/images/wallet_kpi.png" alt="INR Wallet" className="w-full h-full object-contain" />
           </div>
-          <span className="text-[11px] text-[#D4DAC5] mt-1 block">On-chain Logistics Ledger</span>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('custody')}
-          className="text-left bg-white rounded-2xl p-4 sm:p-5 border border-[#E6E1D5] shadow-xs hover:border-[#556B2F] transition-colors cursor-pointer"
+          style={{ backgroundColor: '#FDF3E7' }}
+          className="text-left rounded-2xl p-4 sm:p-5 border border-[#F4E2CF] flex items-center justify-between hover:shadow-md transition-all cursor-pointer"
         >
-          <div className="flex items-center justify-between text-[#666057] text-xs font-bold uppercase tracking-wider">
-            <span>Pending Farmer Pickups</span>
-            <PackageCheck className="w-4 h-4 text-[#B85C38]" />
+          <div>
+            <span className="text-xs font-semibold text-[#3B3028] block mb-1">Pending Pickups</span>
+            <div className="text-2xl sm:text-3xl font-extrabold text-[#2D2620] tracking-tight">
+              {kpis?.pendingPickups ?? availablePickups.length}
+            </div>
+            <span className="text-[11px] font-bold text-[#B85C38] mt-0.5 block">
+              {kpis?.pendingKg ? `${kpis.pendingKg} kg at farm gate` : 'Ready for pickup'}
+            </span>
           </div>
-          <div className="text-2xl font-extrabold text-[#2D2620] mt-2">
-            {kpis?.pendingPickups ?? availablePickups.length}
+          <div className="w-14 h-14 sm:w-16 sm:h-16 flex-shrink-0 pl-2 flex items-center justify-center">
+            <img src="/images/procurement_kpi.png" alt="Pending Pickups" className="w-full h-full object-contain" />
           </div>
-          <span className="text-[11px] text-[#B85C38] font-bold mt-1 block">REGISTERED batches</span>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('custody')}
-          className="text-left bg-white rounded-2xl p-4 sm:p-5 border border-[#E6E1D5] shadow-xs hover:border-[#556B2F] transition-colors cursor-pointer"
+          style={{ backgroundColor: '#EBF3FA' }}
+          className="text-left rounded-2xl p-4 sm:p-5 border border-[#D6E3F2] flex items-center justify-between hover:shadow-md transition-all cursor-pointer"
         >
-          <div className="flex items-center justify-between text-[#666057] text-xs font-bold uppercase tracking-wider">
-            <span>Active In Transit</span>
-            <Truck className="w-4 h-4 text-[#354424]" />
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-[#3B3028] block mb-1">Active In Transit</span>
+            <div className="text-2xl sm:text-3xl font-extrabold text-[#2D2620] tracking-tight">
+              {kpis?.inTransitCount ?? activeTransit.length}
+            </div>
+            <span className="text-[11px] font-bold text-[#2B6CB0] mt-0.5 block truncate">
+              {kpis?.inTransitKg ? `${kpis.inTransitKg} kg • ${formatInr(kpis.fleetValuePaise ?? 0)}` : 'On-road fleet'}
+            </span>
           </div>
-          <div className="text-2xl font-extrabold text-[#2D2620] mt-2">
-            {kpis?.inTransitCount ?? activeTransit.length}
+          <div className="w-14 h-14 sm:w-16 sm:h-16 flex-shrink-0 pl-2 flex items-center justify-center">
+            <img src="/images/logistics_truck_kpi.png" alt="Active Fleet" className="w-full h-full object-contain" />
           </div>
-          <span className="text-[11px] text-[#556B2F] font-bold mt-1 block">IN_TRANSIT fleet</span>
         </button>
 
-        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#E6E1D5] shadow-xs">
-          <div className="flex items-center justify-between text-[#666057] text-xs font-bold uppercase tracking-wider">
-            <span>Handed to Dark Store</span>
-            <CheckCircle2 className="w-4 h-4 text-[#1E7E34]" />
+        <div
+          style={{ backgroundColor: '#F4F5E6' }}
+          className="rounded-2xl p-4 sm:p-5 border border-[#E2E5D4] flex items-center justify-between"
+        >
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-[#3B3028] block mb-1">Cold-Chain & Delivered</span>
+            <div className="text-2xl sm:text-3xl font-extrabold text-[#2D2620] tracking-tight">
+              {kpis?.deliveredCount ?? handedOff.length}
+            </div>
+            <span className="text-[11px] font-bold text-[#556B2F] mt-0.5 block truncate">
+              {kpis?.coldChainHealthPct ?? 100}% valid • {kpis?.esp32FramesCount ?? 0} ESP32 frames
+            </span>
           </div>
-          <div className="text-2xl font-extrabold text-[#2D2620] mt-2">
-            {kpis?.deliveredCount ?? handedOff.length}
+          <div className="w-14 h-14 sm:w-16 sm:h-16 flex-shrink-0 pl-2 flex items-center justify-center">
+            <img src="/images/clipboard_kpi.png" alt="Delivered & Telemetry" className="w-full h-full object-contain" />
           </div>
-          <span className="text-[11px] text-[#666057] font-semibold mt-1 block">
-            Settled on-chain
-          </span>
+        </div>
+      </div>
+
+      {/* Illustrated Produce Category Cargo Mix (Matches Farmer's CropOverview) */}
+      <div className="bg-white border border-[#E6E1D5] rounded-2xl p-4 sm:p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 className="text-base font-extrabold text-[#2D2620]">
+              Fleet Produce Mix by Category
+            </h2>
+            <p className="text-xs text-[#666057]">
+              Live agricultural cargo volume across tracked batches (click a category to filter)
+            </p>
+          </div>
+          {selectedCategory !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setSelectedCategory('all')}
+              className="px-3 py-1.5 rounded-xl bg-[#FAF7F0] border border-[#E6E1D5] text-xs font-extrabold text-[#354424] hover:bg-[#F4F5E6] cursor-pointer"
+            >
+              Show All ({shipments.length})
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {categoryBreakdown.map((cat) => {
+            const active = selectedCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSelectedCategory((cur) => (cur === cat.id ? 'all' : cat.id))}
+                className={`rounded-2xl p-3.5 border text-center flex flex-col items-center transition-all cursor-pointer group ${
+                  active
+                    ? 'bg-[#F4F5E6] border-[#354424] shadow-sm'
+                    : 'bg-[#FAF7F0] border-[#E8E2D5] hover:border-[#7A8B52]'
+                }`}
+              >
+                <div className="w-14 h-14 rounded-2xl bg-white p-1.5 border border-[#E6E1D5] shadow-2xs mb-2 flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <img
+                    src={cat.image}
+                    alt={cat.name}
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <span className="text-xs font-extrabold text-[#2D2620] leading-tight">
+                  {cat.name}
+                </span>
+                <span className="text-[11px] font-bold text-[#556B2F] mt-0.5">
+                  {cat.count} {cat.count === 1 ? 'lot' : 'lots'} • {Math.round(cat.totalKg)} kg
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -208,18 +309,28 @@ export const LogisticOverviewView = ({ onSelectBatchForCustody, onNavigate, onOp
                   key={item.batchId}
                   className="p-3.5 rounded-2xl bg-[#FAF7F0] border border-[#E6E1D5] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
-                  <div className="space-y-0.5 text-xs">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono font-extrabold text-[#2D2620] bg-white border border-[#E6E1D5] px-2 py-0.5 rounded-md">
-                        {item.batchId}
-                      </span>
-                      <span className="font-extrabold text-[#2D2620]">{item.name}</span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-12 h-12 rounded-xl bg-white border border-[#E6E1D5] p-1.5 flex items-center justify-center flex-shrink-0">
+                      <img
+                        src={getProduceImage({ name: item.name, category: item.category, icon: item.icon })}
+                        alt={item.name}
+                        onError={(e) => { e.currentTarget.src = resolveCategoryImage(item.category); }}
+                        className="w-full h-full object-contain"
+                      />
                     </div>
-                    <div className="text-[#666057]">
-                      {item.qty} • Asking:{' '}
-                      <strong className="font-mono text-[#354424]">
-                        {formatInr(item.pricePaise)}
-                      </strong>
+                    <div className="space-y-0.5 text-xs min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono font-extrabold text-[#2D2620] bg-white border border-[#E6E1D5] px-2 py-0.5 rounded-md">
+                          {item.batchId}
+                        </span>
+                        <span className="font-extrabold text-[#2D2620] truncate">{item.name}</span>
+                      </div>
+                      <div className="text-[#666057]">
+                        {item.qty} • Asking:{' '}
+                        <strong className="font-mono text-[#354424]">
+                          {formatInr(item.pricePaise)}
+                        </strong>
+                      </div>
                     </div>
                   </div>
 
@@ -242,7 +353,7 @@ export const LogisticOverviewView = ({ onSelectBatchForCustody, onNavigate, onOp
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-base font-extrabold text-[#2D2620]">
-                Fleet Custody & Shipment Tracker
+                Fleet Custody & Shipment Tracker ({filteredShipments.length})
               </h2>
               <p className="text-xs text-[#666057]">
                 Click any batch to manage Dark Store handoff, spoilage remarks, or ESP32 link
@@ -259,13 +370,13 @@ export const LogisticOverviewView = ({ onSelectBatchForCustody, onNavigate, onOp
             </button>
           </div>
 
-          {shipments.length === 0 ? (
+          {filteredShipments.length === 0 ? (
             <div className="p-6 rounded-2xl bg-[#FAF7F0] border border-[#E6E1D5] text-center text-xs text-[#666057]">
-              No batches recorded on-chain yet.
+              No batches match this category yet.
             </div>
           ) : (
             <div className="space-y-2.5">
-              {shipments.slice(0, 8).map((s) => {
+              {filteredShipments.slice(0, 8).map((s) => {
                 const stStyle = getStateStyle(s.state);
                 const linkedDevice = s.iot?.devices?.[0];
                 return (
@@ -275,37 +386,50 @@ export const LogisticOverviewView = ({ onSelectBatchForCustody, onNavigate, onOp
                     onClick={() => onSelectBatchForCustody(s.batchId)}
                     className="w-full text-left p-3.5 rounded-2xl bg-[#FAF7F0]/70 hover:bg-[#F4F5E6] border border-[#E6E1D5] transition-colors flex flex-wrap items-center justify-between gap-3 cursor-pointer"
                   >
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-extrabold text-[#2D2620] bg-white border border-[#E6E1D5] px-2 py-0.5 rounded-md">
-                          {s.batchId}
-                        </span>
-                        <span className="text-sm font-extrabold text-[#2D2620]">{s.product}</span>
-                        <span
-                          className={`inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${stStyle.badgeClass}`}
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full ${stStyle.dotClass}`} />
-                          {stStyle.label}
-                        </span>
-                        {s.isSpoiled && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
-                            <AlertTriangle className="w-3 h-3" /> Spoiled
-                          </span>
-                        )}
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-12 h-12 rounded-xl bg-white border border-[#E6E1D5] p-1.5 flex items-center justify-center flex-shrink-0">
+                        <img
+                          src={getProduceImage(s)}
+                          alt={s.product}
+                          onError={(e) => { e.currentTarget.src = resolveCategoryImage(s.category); }}
+                          className="w-full h-full object-contain"
+                        />
                       </div>
 
-                      <div className="text-xs text-[#666057] flex flex-wrap items-center gap-3">
-                        <span>{s.quantity}</span>
-                        <span>Value: {formatInr(s.activePricePaise)}</span>
-                        {linkedDevice && (
-                          <span className="inline-flex items-center gap-1 text-[#354424] font-bold">
-                            <Cpu className="w-3 h-3" />
-                            ESP32: {linkedDevice.deviceId}
-                            {s.tempValue !== null && s.tempValue !== undefined
-                              ? ` (${s.tempValue.toFixed(1)}°C)`
-                              : ''}
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-extrabold text-[#2D2620] bg-white border border-[#E6E1D5] px-2 py-0.5 rounded-md">
+                            {s.batchId}
                           </span>
-                        )}
+                          <span className="text-sm font-extrabold text-[#2D2620]">{s.product}</span>
+                          <span
+                            className={`inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${stStyle.badgeClass}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${stStyle.dotClass}`} />
+                            {stStyle.label}
+                          </span>
+                          {s.isSpoiled && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                              <AlertTriangle className="w-3 h-3" /> Spoiled
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="text-xs text-[#666057] flex flex-wrap items-center gap-3">
+                          <span>{s.quantity}</span>
+                          <span className="font-mono font-bold text-[#354424]">
+                            {formatInr(s.activePricePaise)}
+                          </span>
+                          {linkedDevice && (
+                            <span className="inline-flex items-center gap-1 text-[#354424] font-bold">
+                              <Cpu className="w-3 h-3" />
+                              {linkedDevice.deviceId}
+                              {s.tempValue !== null && s.tempValue !== undefined
+                                ? ` (${s.tempValue.toFixed(1)}°C)`
+                                : ''}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
 

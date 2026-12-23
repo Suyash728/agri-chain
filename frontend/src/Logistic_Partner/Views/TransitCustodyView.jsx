@@ -14,7 +14,7 @@ import {
 import { API_BASE_URL } from '../../utils/api';
 import { LogisticHeader } from '../components/LogisticHeader';
 import { BatchDropdownSelector } from '../../Farmer/components/BatchDropdownSelector';
-import { formatInr, getStateStyle, getBatchIdValue } from '../../Farmer/utils/format';
+import { formatInr, getProduceImage, getStateStyle, getBatchIdValue, resolveCategoryImage } from '../../Farmer/utils/format';
 
 export const TransitCustodyView = ({ initialBatchId = null, onOpenNotifications }) => {
   const [batches, setBatches] = useState([]);
@@ -334,20 +334,30 @@ export const TransitCustodyView = ({ initialBatchId = null, onOpenNotifications 
           {/* LEFT COLUMN: Custody State, Transfer Actions & Timestamps */}
           <div className="lg:col-span-6 space-y-5">
             <div className="bg-white rounded-2xl border border-[#E6E1D5] p-5 shadow-xs space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <span
-                    className={`inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full border ${currentStateStyle.badgeClass}`}
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full ${currentStateStyle.dotClass}`} />
-                    {currentStateStyle.label}
-                  </span>
-                  <h2 className="text-xl font-extrabold text-[#2D2620] mt-2">
-                    {traceData.product}
-                  </h2>
-                  <p className="text-xs font-mono text-[#666057]">
-                    {traceData.batchId} • {traceData.quantity}
-                  </p>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-14 h-14 rounded-2xl bg-[#FAF7F0] border border-[#E6E1D5] p-1.5 flex items-center justify-center flex-shrink-0">
+                    <img
+                      src={getProduceImage({ product: traceData.product, category: traceData.category, image: traceData.image })}
+                      alt={traceData.product}
+                      onError={(e) => { e.currentTarget.src = resolveCategoryImage(traceData.category); }}
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                  <div>
+                    <span
+                      className={`inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full border ${currentStateStyle.badgeClass}`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${currentStateStyle.dotClass}`} />
+                      {currentStateStyle.label}
+                    </span>
+                    <h2 className="text-xl font-extrabold text-[#2D2620] mt-1.5">
+                      {traceData.product}
+                    </h2>
+                    <p className="text-xs font-mono text-[#666057]">
+                      {traceData.batchId} • {traceData.quantity}
+                    </p>
+                  </div>
                 </div>
 
                 <div className="text-right">

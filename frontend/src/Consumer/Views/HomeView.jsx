@@ -5,12 +5,16 @@ import {
   CheckCircle2,
   QrCode,
   AlertTriangle,
-  Wallet,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { API_BASE_URL } from '../../utils/api';
-import { formatInr } from '../../Farmer/utils/format';
+import {
+  CATEGORY_META,
+  formatInr,
+  getProduceImage,
+  resolveCategoryImage,
+} from '../../Farmer/utils/format';
 
 export const HomeView = ({
   cartItems = [],
@@ -67,9 +71,16 @@ export const HomeView = ({
     };
   }, [loadMarketplace]);
 
-  const categories = useMemo(() => {
-    const unique = Array.from(new Set(products.map((p) => String(p.category || '').toLowerCase()).filter(Boolean)));
-    return ['all', ...unique];
+  const categoryCards = useMemo(() => {
+    const counts = {};
+    for (const p of products) {
+      const cid = String(p.category || 'vegetables').toLowerCase();
+      counts[cid] = (counts[cid] || 0) + 1;
+    }
+    return [
+      { id: 'all', name: 'All Produce', image: '/images/vegetables_ref.png', count: products.length },
+      ...CATEGORY_META.map((m) => ({ ...m, count: counts[m.id] || 0 })),
+    ];
   }, [products]);
 
   const filteredProducts = useMemo(() => {
@@ -86,6 +97,18 @@ export const HomeView = ({
       );
     });
   }, [products, selectedCategory, searchQuery]);
+
+  const stats = useMemo(() => {
+    const shares = products
+      .map((p) => p.farmerSharePct)
+      .filter((v) => v !== null && v !== undefined && !Number.isNaN(Number(v)));
+    const avgShare =
+      shares.length > 0
+        ? (shares.reduce((a, b) => a + Number(b), 0) / shares.length).toFixed(1)
+        : '—';
+    const totalSpentPaise = orders.reduce((acc, o) => acc + Number(o.totalPaise || 0), 0);
+    return { avgShare, totalSpentPaise };
+  }, [products, orders]);
 
   const handleAddToCart = (product) => {
     if (cartItems.some((c) => c.batchId === product.batchId)) return;
@@ -172,52 +195,124 @@ export const HomeView = ({
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Live Consumer INR Wallet Banner + Search */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center bg-white rounded-3xl border border-[#E6E1D5] p-5 shadow-xs">
-        <div className="lg:col-span-5 flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-[#3D4E2A] text-white flex items-center justify-center flex-shrink-0">
-            <Wallet className="w-6 h-6" />
-          </div>
-          <div>
-            <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#666057] block">
+      {/* 4 Illustrated Consumer Transparency & Wallet KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div
+          style={{ backgroundColor: '#F4EEF8' }}
+          className="rounded-2xl p-4 sm:p-5 border border-[#E4D7EC] flex items-center justify-between"
+        >
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-[#3B3028] block mb-1">
               Available INR Wallet Balance
             </span>
-            <span className="text-2xl font-extrabold font-mono text-[#2D2620]">
+            <span className="text-xl sm:text-2xl font-extrabold font-mono text-[#2D2620] block truncate">
               {walletBalancePaise !== null && walletBalancePaise !== undefined
                 ? formatInr(walletBalancePaise)
                 : '₹ 0.00'}
             </span>
+            <span className="text-[11px] font-bold text-[#7C3AED] mt-0.5 block">
+              CONSUMER_ROLE Ledger
+            </span>
+          </div>
+          <div className="w-14 h-14 sm:w-16 sm:h-16 flex-shrink-0 pl-2 flex items-center justify-center">
+            <img src="/images/wallet_kpi.png" alt="Consumer Wallet" className="w-full h-full object-contain" />
           </div>
         </div>
 
-        <div className="lg:col-span-7 flex flex-col sm:flex-row gap-2.5">
-          <div className="flex-1 flex items-center gap-2 bg-[#FAF7F0] border border-[#E6E1D5] rounded-xl px-3.5 py-2.5">
+        <div
+          style={{ backgroundColor: '#F4F5E6' }}
+          className="rounded-2xl p-4 sm:p-5 border border-[#E2E5D4] flex items-center justify-between"
+        >
+          <div>
+            <span className="text-xs font-semibold text-[#3B3028] block mb-1">Verified Fresh Lots</span>
+            <div className="text-2xl sm:text-3xl font-extrabold text-[#2D2620]">{products.length}</div>
+            <span className="text-[11px] font-bold text-[#556B2F] mt-0.5 block">Ready for checkout</span>
+          </div>
+          <div className="w-14 h-14 sm:w-16 sm:h-16 flex-shrink-0 pl-2 flex items-center justify-center">
+            <img src="/images/vegetables_ref.png" alt="Fresh Lots" className="w-full h-full object-contain" />
+          </div>
+        </div>
+
+        <div
+          style={{ backgroundColor: '#FDF3E7' }}
+          className="rounded-2xl p-4 sm:p-5 border border-[#F4E2CF] flex items-center justify-between"
+        >
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-[#3B3028] block mb-1">My Farm Purchases</span>
+            <div className="text-2xl sm:text-3xl font-extrabold text-[#2D2620]">{orders.length}</div>
+            <span className="text-[11px] font-bold text-[#B85C38] mt-0.5 block font-mono truncate">
+              Spent: {formatInr(stats.totalSpentPaise)}
+            </span>
+          </div>
+          <div className="w-14 h-14 sm:w-16 sm:h-16 flex-shrink-0 pl-2 flex items-center justify-center">
+            <img src="/images/sack_kpi.png" alt="Purchases" className="w-full h-full object-contain" />
+          </div>
+        </div>
+
+        <div
+          style={{ backgroundColor: '#EBF3FA' }}
+          className="rounded-2xl p-4 sm:p-5 border border-[#D6E3F2] flex items-center justify-between"
+        >
+          <div>
+            <span className="text-xs font-semibold text-[#3B3028] block mb-1">Avg Farmer Share</span>
+            <div className="text-2xl sm:text-3xl font-extrabold text-[#2D2620]">
+              {stats.avgShare === '—' ? '100%' : `${stats.avgShare}%`}
+            </div>
+            <span className="text-[11px] font-bold text-[#2B6CB0] mt-0.5 block">QR provenance verified</span>
+          </div>
+          <div className="w-14 h-14 sm:w-16 sm:h-16 flex-shrink-0 pl-2 flex items-center justify-center">
+            <img src="/images/plant_sprout_cleaned.png" alt="Farmer Share" className="w-full h-full object-contain" />
+          </div>
+        </div>
+      </div>
+
+      {/* Illustrated Produce Categories + Search Bar */}
+      <div className="bg-white rounded-3xl border border-[#E6E1D5] p-5 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-extrabold text-[#2D2620]">Browse Farm Produce Categories</h2>
+            <p className="text-xs text-[#666057]">Select a harvest category or search verified batches</p>
+          </div>
+          <div className="w-full sm:w-80 flex items-center gap-2 bg-[#FAF7F0] border border-[#E6E1D5] rounded-xl px-3.5 py-2.5">
             <Search className="w-4 h-4 text-[#666057]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search farm produce, Batch ID, or origin farm..."
+              placeholder="Search farm produce, Batch ID, or origin..."
               className="w-full text-xs text-[#2D2620] bg-transparent focus:outline-none"
             />
           </div>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {categories.map((cat) => (
+        <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+          {categoryCards.map((cat) => {
+            const active = selectedCategory === cat.id;
+            return (
               <button
-                key={cat}
+                key={cat.id}
                 type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-3 py-2 rounded-xl text-xs font-bold capitalize cursor-pointer transition-colors ${
-                  selectedCategory === cat
-                    ? 'bg-[#3D4E2A] text-white'
-                    : 'bg-[#FAF7F0] text-[#666057] border border-[#E6E1D5] hover:bg-[#F4F5E6]'
+                onClick={() => setSelectedCategory(cat.id)}
+                className={`rounded-2xl p-3 border text-center flex flex-col items-center cursor-pointer transition-all group ${
+                  active
+                    ? 'bg-[#3D4E2A] text-white border-[#3D4E2A] shadow-xs'
+                    : 'bg-[#FAF7F0] text-[#2D2620] border-[#E6E1D5] hover:border-[#7A8B52]'
                 }`}
               >
-                {cat}
+                <div className="w-12 h-12 rounded-xl bg-white p-1.5 border border-[#E6E1D5] mb-1.5 flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <img src={cat.image} alt={cat.name} className="w-full h-full object-contain" />
+                </div>
+                <span className="text-[11px] font-extrabold leading-tight line-clamp-1">{cat.name}</span>
+                <span
+                  className={`text-[10px] font-bold mt-0.5 ${
+                    active ? 'text-[#D4DAC5]' : 'text-[#556B2F]'
+                  }`}
+                >
+                  {cat.count} {cat.count === 1 ? 'lot' : 'lots'}
+                </span>
               </button>
-            ))}
-          </div>
+            );
+          })}
         </div>
       </div>
 
@@ -262,83 +357,98 @@ export const HomeView = ({
                   <div
                     key={product.batchId}
                     data-product-batch={product.batchId}
-                    className="bg-white rounded-2xl border border-[#E6E1D5] p-4 shadow-xs flex flex-col justify-between space-y-4 hover:border-[#556B2F] transition-colors"
+                    className="bg-white rounded-2xl border border-[#E6E1D5] overflow-hidden shadow-xs flex flex-col justify-between hover:border-[#556B2F] hover:shadow-md transition-all group"
                   >
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[11px] font-extrabold text-[#2D2620] bg-[#FAF7F0] border border-[#E6E1D5] px-2 py-0.5 rounded-md">
+                    {/* Farmer-style Visual Produce Stage */}
+                    <div className="relative bg-[#FAF7F0] border-b border-[#E6E1D5] p-4 flex items-center justify-center h-44">
+                      <div className="absolute top-3 left-3">
+                        <span className="font-mono text-[10px] font-extrabold text-[#2D2620] bg-white border border-[#E6E1D5] px-2 py-0.5 rounded-md">
                           {product.batchId}
                         </span>
+                      </div>
+                      <div className="absolute top-3 right-3">
                         <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#F4F5E6] text-[#3D4E2A] border border-[#C2CBAD]">
                           {product.status}
                         </span>
                       </div>
-
-                      <div>
-                        <h3 className="text-base font-extrabold text-[#2D2620]">{product.name}</h3>
-                        <p className="text-xs text-[#666057]">
-                          {product.weight} • Origin: {product.origin}
-                        </p>
+                      <div className="w-28 h-28 rounded-2xl bg-white p-2.5 border border-[#E6E1D5] shadow-xs flex items-center justify-center group-hover:scale-105 transition-transform duration-200">
+                        <img
+                          src={getProduceImage(product)}
+                          alt={product.name}
+                          onError={(e) => { e.currentTarget.src = resolveCategoryImage(product.category); }}
+                          className="w-full h-full object-contain"
+                        />
                       </div>
-
-                      <div className="flex flex-wrap gap-1.5">
-                        {product.farmerSharePct !== null && product.farmerSharePct !== undefined && (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#EBF3E8] text-[#1E4620] border border-[#B7D7B2]">
-                            <Sparkles className="w-3 h-3" /> {product.farmerSharePct}% to Farmer
-                          </span>
-                        )}
-                        {product.isSpoiled && (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                            <AlertTriangle className="w-3 h-3" /> Spoilage Markdown
-                          </span>
-                        )}
-                      </div>
-
-                      {product.spoilageRemarks?.length > 0 && (
-                        <p className="text-[11px] text-amber-800 bg-amber-50/80 border border-amber-200 rounded-xl px-2.5 py-1.5">
-                          Remark: “{product.spoilageRemarks[0].remark}”
-                        </p>
-                      )}
                     </div>
 
-                    <div className="space-y-2.5 pt-2 border-t border-[#FAF7F0]">
-                      <div className="flex items-baseline justify-between">
+                    <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
+                      <div className="space-y-2">
                         <div>
-                          <span className="text-lg font-extrabold font-mono text-[#3D4E2A]">
-                            {formatInr(product.pricePaise)}
-                          </span>
-                          {product.originalPricePaise && (
-                            <span className="text-xs font-mono text-[#8C8275] line-through ml-2">
-                              {formatInr(product.originalPricePaise)}
+                          <h3 className="text-base font-extrabold text-[#2D2620]">{product.name}</h3>
+                          <p className="text-xs text-[#666057]">
+                            {product.weight} • Origin: {product.origin}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {product.farmerSharePct !== null && product.farmerSharePct !== undefined && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#EBF3E8] text-[#1E4620] border border-[#B7D7B2]">
+                              <Sparkles className="w-3 h-3" /> {product.farmerSharePct}% to Farmer
+                            </span>
+                          )}
+                          {product.isSpoiled && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                              <AlertTriangle className="w-3 h-3" /> Spoilage Markdown
                             </span>
                           )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => onInspectOrigin && onInspectOrigin(product.batchId)}
-                          className="text-xs font-bold text-[#3D4E2A] hover:underline flex items-center gap-1 cursor-pointer"
-                        >
-                          <QrCode className="w-3.5 h-3.5" /> Trace
-                        </button>
+
+                        {product.spoilageRemarks?.length > 0 && (
+                          <p className="text-[11px] text-amber-800 bg-amber-50/80 border border-amber-200 rounded-xl px-2.5 py-1.5">
+                            Remark: “{product.spoilageRemarks[0].remark}”
+                          </p>
+                        )}
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2 text-xs">
-                        <button
-                          type="button"
-                          disabled={inCart}
-                          onClick={() => handleAddToCart(product)}
-                          className="py-2 rounded-xl bg-[#FAF7F0] hover:bg-[#F4F5E6] border border-[#E6E1D5] font-bold text-[#2D2620] cursor-pointer disabled:opacity-50"
-                        >
-                          {inCart ? 'In Cart' : 'Add to Cart'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={checkingOut}
-                          onClick={() => handleCheckout([product])}
-                          className="py-2 rounded-xl bg-[#3D4E2A] hover:bg-[#2A371B] text-white font-extrabold cursor-pointer disabled:opacity-60"
-                        >
-                          Buy Now (INR)
-                        </button>
+                      <div className="space-y-2.5 pt-2 border-t border-[#FAF7F0]">
+                        <div className="flex items-baseline justify-between">
+                          <div>
+                            <span className="text-lg font-extrabold font-mono text-[#3D4E2A]">
+                              {formatInr(product.pricePaise)}
+                            </span>
+                            {product.originalPricePaise && (
+                              <span className="text-xs font-mono text-[#8C8275] line-through ml-2">
+                                {formatInr(product.originalPricePaise)}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onInspectOrigin && onInspectOrigin(product.batchId)}
+                            className="text-xs font-bold text-[#3D4E2A] hover:underline flex items-center gap-1 cursor-pointer"
+                          >
+                            <QrCode className="w-3.5 h-3.5" /> Trace
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <button
+                            type="button"
+                            disabled={inCart}
+                            onClick={() => handleAddToCart(product)}
+                            className="py-2 rounded-xl bg-[#FAF7F0] hover:bg-[#F4F5E6] border border-[#E6E1D5] font-bold text-[#2D2620] cursor-pointer disabled:opacity-50"
+                          >
+                            {inCart ? 'In Cart' : 'Add to Cart'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={checkingOut}
+                            onClick={() => handleCheckout([product])}
+                            className="py-2 rounded-xl bg-[#3D4E2A] hover:bg-[#2A371B] text-white font-extrabold cursor-pointer disabled:opacity-60"
+                          >
+                            Buy Now (INR)
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -364,11 +474,21 @@ export const HomeView = ({
                   key={item.batchId}
                   className="p-3 rounded-xl bg-[#FAF7F0] border border-[#E6E1D5] flex items-center justify-between gap-2 text-xs"
                 >
-                  <div>
-                    <div className="font-extrabold text-[#2D2620]">{item.name}</div>
-                    <div className="font-mono text-[#666057]">{item.batchId}</div>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-10 h-10 rounded-lg bg-white border border-[#E6E1D5] p-1 flex-shrink-0 flex items-center justify-center">
+                      <img
+                        src={getProduceImage(item)}
+                        alt={item.name}
+                        onError={(e) => { e.currentTarget.src = resolveCategoryImage(item.category); }}
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-extrabold text-[#2D2620] truncate">{item.name}</div>
+                      <div className="font-mono text-[#666057]">{item.batchId}</div>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-shrink-0">
                     <span className="font-mono font-extrabold text-[#3D4E2A]">
                       {formatInr(item.pricePaise)}
                     </span>
@@ -408,7 +528,7 @@ export const HomeView = ({
         )}
       </div>
 
-      {/* Purchased Deliveries + Optional Consumer Delivery Spoilage Reporting */}
+      {/* Purchased Deliveries with Produce Images + Optional Consumer Delivery Spoilage Reporting */}
       <div className="bg-white rounded-3xl border border-[#E6E1D5] p-5 shadow-xs space-y-4">
         <div className="flex items-center justify-between">
           <div>
@@ -431,23 +551,33 @@ export const HomeView = ({
                 className="p-4 rounded-2xl bg-[#FAF7F0] border border-[#E6E1D5] space-y-3 text-xs"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono font-extrabold text-[#2D2620] bg-white border border-[#E6E1D5] px-2 py-0.5 rounded-md">
-                        {ord.batchId}
-                      </span>
-                      <span className="text-sm font-extrabold text-[#2D2620]">{ord.cropName}</span>
-                      <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#E8F5E9] text-[#1E7E34] border border-[#B7DFBE]">
-                        SOLD
-                      </span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-12 h-12 rounded-xl bg-white border border-[#E6E1D5] p-1.5 flex items-center justify-center flex-shrink-0">
+                      <img
+                        src={getProduceImage(ord)}
+                        alt={ord.cropName}
+                        onError={(e) => { e.currentTarget.src = resolveCategoryImage(ord.category); }}
+                        className="w-full h-full object-contain"
+                      />
                     </div>
-                    <p className="text-[#666057]">
-                      Origin: {ord.origin} • Paid:{' '}
-                      <strong className="font-mono text-[#3D4E2A]">
-                        {formatInr(ord.totalPaise)}
-                      </strong>{' '}
-                      • {ord.date}
-                    </p>
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-extrabold text-[#2D2620] bg-white border border-[#E6E1D5] px-2 py-0.5 rounded-md">
+                          {ord.batchId}
+                        </span>
+                        <span className="text-sm font-extrabold text-[#2D2620]">{ord.cropName}</span>
+                        <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#E8F5E9] text-[#1E7E34] border border-[#B7DFBE]">
+                          SOLD
+                        </span>
+                      </div>
+                      <p className="text-[#666057]">
+                        Origin: {ord.origin} • Paid:{' '}
+                        <strong className="font-mono text-[#3D4E2A]">
+                          {formatInr(ord.totalPaise)}
+                        </strong>{' '}
+                        • {ord.date}
+                      </p>
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-2">

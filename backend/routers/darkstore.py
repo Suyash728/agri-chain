@@ -16,11 +16,16 @@ def _darkstore_kpis_sync():
     try:
         batches = conn.execute("SELECT * FROM batches").fetchall()
         wallet = conn.execute("SELECT balance_paise, total_credited_paise, total_debited_paise FROM role_wallets WHERE role = 'darkstore'").fetchone()
-        in_transit = sum(1 for b in batches if b["current_state"] == "IN_TRANSIT")
+        in_transit_batches = [b for b in batches if b["current_state"] == "IN_TRANSIT"]
         in_storage = [b for b in batches if b["current_state"] in ("IN_STORAGE", "AT_RETAIL")]
+        retail_listed = [b for b in in_storage if b["current_state"] == "AT_RETAIL"]
         sold = [b for b in batches if b["current_state"] == "SOLD"]
         inv_paise = sum(int(b["active_price_paise"] or 0) for b in in_storage)
+        storage_weight_kg = sum(float(b["quantity_kg"] or 0) for b in in_storage)
+        spoiled_count = sum(1 for b in in_storage if b["is_spoiled"])
         bal_paise = int(wallet["balance_paise"]) if wallet else 0
+        credited_paise = int(wallet["total_credited_paise"] or 0) if wallet else 0
+        debited_paise = int(wallet["total_debited_paise"] or 0) if wallet else 0
         now = datetime.now(timezone.utc)
         expiring_soon = 0
         for b in in_storage:
@@ -36,12 +41,18 @@ def _darkstore_kpis_sync():
         return {
             "walletBalancePaise": bal_paise,
             "walletBalanceInr": f"₹ {bal_paise / 100:,.2f}",
+            "totalCreditedPaise": credited_paise,
+            "totalDebitedPaise": debited_paise,
             "inventoryValue": f"₹ {inv_paise / 100:,.2f}",
             "inventoryValuePaise": inv_paise,
-            "incomingToday": in_transit,
-            "incomingCount": in_transit,
+            "storageWeightKg": round(storage_weight_kg, 1),
+            "incomingToday": len(in_transit_batches),
+            "incomingCount": len(in_transit_batches),
             "totalProducts": len(in_storage),
             "activeSKUs": len(in_storage),
+            "inStorageOnlyCount": len(in_storage) - len(retail_listed),
+            "retailListedCount": len(retail_listed),
+            "spoiledCount": spoiled_count,
             "soldCount": len(sold),
             "expiryAlerts": expiring_soon,
             "storeName": "Dark Store Manager",

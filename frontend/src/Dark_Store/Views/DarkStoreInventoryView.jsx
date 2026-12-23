@@ -12,7 +12,7 @@ import {
 import { API_BASE_URL } from '../../utils/api';
 import { DarkStoreHeader } from '../components/DarkStoreHeader';
 import { BatchDropdownSelector } from '../../Farmer/components/BatchDropdownSelector';
-import { formatInr, getStateStyle, getBatchIdValue } from '../../Farmer/utils/format';
+import { formatInr, getProduceImage, getStateStyle, getBatchIdValue, resolveCategoryImage } from '../../Farmer/utils/format';
 
 export const DarkStoreInventoryView = ({ onBack, onOpenNotifications }) => {
   const [inbound, setInbound] = useState([]);
@@ -222,29 +222,39 @@ export const DarkStoreInventoryView = ({ onBack, onOpenNotifications }) => {
         {/* Selected Batch Direct Action Card */}
         {selectedBatch && (
           <div className="p-4 rounded-2xl bg-[#FAF7F0] border border-[#E6E1D5] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-xs font-extrabold text-[#2D2620] bg-white border border-[#E6E1D5] px-2 py-0.5 rounded-md">
-                  {selectedBatch.batchId}
-                </span>
-                <span className="text-sm font-extrabold text-[#2D2620]">
-                  {selectedBatch.cropName}
-                </span>
-                <span
-                  className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${
-                    getStateStyle(selectedBatch.currentState).badgeClass
-                  }`}
-                >
-                  {selectedBatch.currentState}
-                </span>
+            <div className="flex items-center gap-3.5">
+              <div className="w-14 h-14 rounded-2xl bg-white border border-[#E6E1D5] p-1.5 flex items-center justify-center flex-shrink-0">
+                <img
+                  src={getProduceImage(selectedBatch)}
+                  alt={selectedBatch.cropName}
+                  onError={(e) => { e.currentTarget.src = resolveCategoryImage(selectedBatch.category); }}
+                  className="w-full h-full object-contain"
+                />
               </div>
-              <p className="text-xs text-[#666057]">
-                {selectedBatch.quantity} • Current Value:{' '}
-                <strong className="font-mono text-[#3D4E2A]">
-                  {formatInr(selectedBatch.activePricePaise)}
-                </strong>
-                {selectedBatch.intakeAt && ` • Intake: ${selectedBatch.intakeAt}`}
-              </p>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-xs font-extrabold text-[#2D2620] bg-white border border-[#E6E1D5] px-2 py-0.5 rounded-md">
+                    {selectedBatch.batchId}
+                  </span>
+                  <span className="text-sm font-extrabold text-[#2D2620]">
+                    {selectedBatch.cropName}
+                  </span>
+                  <span
+                    className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${
+                      getStateStyle(selectedBatch.currentState).badgeClass
+                    }`}
+                  >
+                    {selectedBatch.currentState}
+                  </span>
+                </div>
+                <p className="text-xs text-[#666057]">
+                  {selectedBatch.quantity} • Current Value:{' '}
+                  <strong className="font-mono text-[#3D4E2A]">
+                    {formatInr(selectedBatch.activePricePaise)}
+                  </strong>
+                  {selectedBatch.intakeAt && ` • Intake: ${selectedBatch.intakeAt}`}
+                </p>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 text-xs">
