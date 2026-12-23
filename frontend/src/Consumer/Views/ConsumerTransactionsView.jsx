@@ -164,7 +164,9 @@ export const ConsumerTransactionsView = ({ onInspectOrigin }) => {
                           isDebit ? 'text-[#B85C38]' : 'text-[#2D2620]'
                         }`}
                       >
-                        {trail?.batchQtyKg ? formatRateInr(tx.amountPaise, trail.batchQtyKg) : `${isDebit ? '-' : ''}${formatInr(tx.amountPaise)}`}
+                        {Number(tx.amountPaise) > 0 && trail?.batchQtyKg
+                          ? formatRateInr(tx.amountPaise, trail.batchQtyKg)
+                          : `${isDebit ? '-' : ''}${formatInr(tx.amountPaise)}`}
                       </span>
                       <span className="block text-[10px] font-mono text-[#666057]">
                         {isDebit ? '-' : ''}{formatInr(tx.amountPaise)} • Block #{tx.blockNumber ?? '—'}
